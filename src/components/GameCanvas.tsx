@@ -39,6 +39,16 @@ interface Ripple {
   color: string;
 }
 
+interface FloatingPopup {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+  scale: number;
+}
+
 interface GameCanvasProps {
   stateRef: React.MutableRefObject<GameState>;
   eventsQueueRef: React.MutableRefObject<GameEvent[]>;
@@ -218,6 +228,13 @@ export default function GameCanvas({
 
   const particlesRef = useRef<Particle[]>([]);
   const ripplesRef = useRef<Ripple[]>([]);
+  const popupsRef = useRef<FloatingPopup[]>([]);
+  const shakeRef = useRef<number>(0);
+  const territoryFlashRef = useRef<Map<number, number>>(new Map());
+  const comboRef = useRef<{ count: number; lastCaptureAt: number }>({
+    count: 0,
+    lastCaptureAt: 0,
+  });
   const transformRef = useRef<{
     scale: number;
     offsetX: number;
@@ -374,24 +391,105 @@ export default function GameCanvas({
       // Adaptive boost so badges and numbers stay crisp & thumb-friendly on phones
       const uiBoost = scale < 0.72 ? Math.min(1.32, 0.78 / Math.max(0.45, scale)) : 1;
 
-      // Consume queued gameplay events to spawn particles & sound effects
+      // Consume queued gameplay events to spawn particles, popups, camera shake & sound
       const queued = eventsQueueRef.current;
       if (queued.length > 0) {
         for (const ev of queued) {
           const palette = FACTION_PALETTES[ev.owner];
           if (ev.type === "capture") {
-            spawnParticles(ev.x, ev.y, palette.border, 24, 1.3);
-            spawnRipple(ev.x, ev.y, palette.border, 98);
-            soundEngine.playCapture(ev.owner === playerFactionRef.current);
+            const isMine = ev.owner === playerFactionRef.current;
+            const targetGeo =
+              ev.targetId !== undefined ? geometries[ev.targetId] : undefined;
+
+            spawnParticles(ev.x, ev.y, palette.border, isMine ? 32 : 20, 1.45);
+            spawnParticles(ev.x, ev.y, "#ffffff", 10, 1.1);
+            spawnRipple(ev.x, ev.y, palette.border, 110);
+            spawnRipple(ev.x, ev.y, "#ffffff", 72);
+
+            if (ev.targetId !== undefined) {
+              territoryFlashRef.current.set(ev.targetId, 1);
+            }
+
+            // Micro screen shake for tactile impact
+            shakeRef.current = Math.min(8, shakeRef.current + (isMine ? 5.5 : 2.8));
+
+            let combo = 1;
+            if (isMine) {
+              if (now - comboRef.current.lastCaptureAt < 5000) {
+                comboRef.current.count += 1;
+              } else {
+                comboRef.current.count = 1;
+              }
+              comboRef.current.lastCaptureAt = now;
+              combo = comboRef.current.count;
+
+              const label =
+                combo >= 3
+                  ? `${toPersianNum(combo)}× توقف‌ناپذیر!`
+                  : combo === 2
+                    ? "۲× کمبو!"
+                    : targetGeo?.kind === "capital"
+                      ? "★ فتح پایتخت!"
+                      : "تسخیر شد!";
+
+              popupsRef.current.push({
+                x: ev.x,
+                y: ev.y - 26,
+                text: label,
+                color: combo >= 2 || targetGeo?.kind === "capital" ? "#fde047" : palette.border,
+                life: 1.05,
+                maxLife: 1.05,
+                scale: combo >= 2 ? 1.25 : 1.05,
+              });
+            }
+
+            soundEngine.playCapture(isMine, combo);
           } else if (ev.type === "clash") {
-            spawnParticles(ev.x, ev.y, "#fde047", 8, 0.9);
+            spawnParticles(ev.x, ev.y, "#fde047", 9, 1.05);
+            spawnParticles(ev.x, ev.y, "#fb923c", 4, 0.8);
+            shakeRef.current = Math.min(4, shakeRef.current + 1.1);
+            if (ev.targetId !== undefined) {
+              territoryFlashRef.current.set(
+                ev.targetId,
+                Math.max(territoryFlashRef.current.get(ev.targetId) ?? 0, 0.35)
+              );
+            }
+            if ((ev.amount ?? 0) >= 4) {
+              soundEngine.playClash();
+            }
           } else if (ev.type === "reinforce") {
-            spawnRipple(ev.x, ev.y, palette.unit, 48);
+            spawnRipple(ev.x, ev.y, palette.unit, 52);
+            if (ev.owner === playerFactionRef.current && (ev.amount ?? 0) >= 4) {
+              popupsRef.current.push({
+                x: ev.x,
+                y: ev.y - 22,
+                text: `+${toPersianNum(ev.amount ?? 0)}`,
+                color: "#6ee7b7",
+                life: 0.7,
+                maxLife: 0.7,
+                scale: 0.95,
+              });
+            }
           } else if (ev.type === "launch") {
-            spawnParticles(ev.x, ev.y, palette.unit, 5, 0.65);
+            spawnParticles(ev.x, ev.y, palette.unit, 6, 0.7);
           }
         }
         queued.length = 0;
+      }
+
+      // Decay territory flash timers & camera micro-shake smoothly
+      if (shakeRef.current > 0.05) {
+        shakeRef.current *= Math.pow(0.001, dt);
+      } else {
+        shakeRef.current = 0;
+      }
+      for (const [tid, val] of territoryFlashRef.current.entries()) {
+        const nextVal = val - dt * 3.2;
+        if (nextVal <= 0) {
+          territoryFlashRef.current.delete(tid);
+        } else {
+          territoryFlashRef.current.set(tid, nextVal);
+        }
       }
 
       // Remove sources no longer owned by player
@@ -420,8 +518,12 @@ export default function GameCanvas({
       ctx.fillStyle = oceanGrad;
       ctx.fillRect(0, 0, width, height);
 
-      // Switch to projected map display coordinates
-      ctx.translate(offsetX, offsetY);
+      // Switch to projected map display coordinates with subtle damped micro-shake
+      const shakeX =
+        shakeRef.current > 0 ? (Math.random() - 0.5) * 2 * shakeRef.current : 0;
+      const shakeY =
+        shakeRef.current > 0 ? (Math.random() - 0.5) * 2 * shakeRef.current : 0;
+      ctx.translate(offsetX + shakeX, offsetY + shakeY);
       ctx.scale(scale, scale);
 
       // Subtle nautical latitude/longitude grid
@@ -449,17 +551,18 @@ export default function GameCanvas({
         poly: projectPolygon(geo.polygon, isPortrait),
       }));
 
-      // Pass 1: Coastal shallow-water turquoise shelf glow around all landmasses
+      // Pass 1: Animated breathing shallow-water turquoise coastal waves around landmasses
+      const waveBreath = 0.5 + 0.5 * Math.sin(now * 0.0024);
       ctx.save();
       for (const item of projected) {
         traceRoundedPolygon(ctx, item.poly, 10);
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
-        ctx.lineWidth = 20;
+        ctx.strokeStyle = `rgba(56, 189, 248, ${(0.09 + waveBreath * 0.08).toFixed(3)})`;
+        ctx.lineWidth = 18 + waveBreath * 8;
         ctx.lineJoin = "round";
         ctx.stroke();
 
-        ctx.strokeStyle = "rgba(125, 211, 252, 0.16)";
-        ctx.lineWidth = 8;
+        ctx.strokeStyle = `rgba(125, 211, 252, ${(0.15 + (1 - waveBreath) * 0.1).toFixed(3)})`;
+        ctx.lineWidth = 7 + (1 - waveBreath) * 3;
         ctx.stroke();
       }
       ctx.restore();
@@ -518,8 +621,16 @@ export default function GameCanvas({
         ctx.fill();
         ctx.restore();
 
-        // 3b. Main landmass terrain fill with radial lighting
+        // 3b. Main landmass terrain fill with radial lighting & elastic capture flash
+        const flashIntensity = territoryFlashRef.current.get(geo.id) ?? 0;
+        const bounceScale = flashIntensity > 0 ? 1 + Math.sin(flashIntensity * Math.PI) * 0.055 : 1;
+
         ctx.save();
+        if (bounceScale !== 1) {
+          ctx.translate(center.x, center.y);
+          ctx.scale(bounceScale, bounceScale);
+          ctx.translate(-center.x, -center.y);
+        }
         traceRoundedPolygon(ctx, poly, 10);
         const grad = ctx.createRadialGradient(
           center.x - 18,
@@ -534,6 +645,11 @@ export default function GameCanvas({
         grad.addColorStop(1, palette.fillDark);
         ctx.fillStyle = grad;
         ctx.fill();
+
+        if (flashIntensity > 0) {
+          ctx.fillStyle = `rgba(255, 255, 255, ${(flashIntensity * 0.42).toFixed(3)})`;
+          ctx.fill();
+        }
 
         // Clipped topographic elevation contour lines inside territory
         ctx.save();
@@ -785,6 +901,34 @@ export default function GameCanvas({
         ctx.beginPath();
         ctx.arc(pp.x, pp.y, pt.size, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
+      }
+
+      // Pass 6b: Floating dopamine combat & combo popups
+      for (let i = popupsRef.current.length - 1; i >= 0; i--) {
+        const pop = popupsRef.current[i];
+        pop.life -= dt;
+        if (pop.life <= 0) {
+          popupsRef.current.splice(i, 1);
+          continue;
+        }
+        const progress = 1 - pop.life / pop.maxLife;
+        const pos = projectPoint({ x: pop.x, y: pop.y }, isPortrait);
+        const riseY = pos.y - progress * 44;
+        const alpha = progress < 0.2 ? progress / 0.2 : 1 - (progress - 0.2) / 0.8;
+
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+        ctx.font = `900 ${Math.round(17 * pop.scale * uiBoost)}px ${resolvedFontFamily}`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.shadowColor = "rgba(2, 6, 23, 0.95)";
+        ctx.shadowBlur = 8;
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = "rgba(2, 6, 23, 0.9)";
+        ctx.strokeText(pop.text, pos.x, riseY);
+        ctx.fillStyle = pop.color;
+        ctx.fillText(pop.text, pos.x, riseY);
         ctx.restore();
       }
 

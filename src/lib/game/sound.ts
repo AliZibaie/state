@@ -69,24 +69,44 @@ class SoundEngine {
     osc.stop(now + 0.11);
   }
 
-  public playCapture(isPlayer: boolean): void {
+  public playCapture(isPlayer: boolean, combo = 1): void {
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const notes = isPlayer ? [440, 554.37, 659.25] : [330, 277.18];
+    const pitchBoost = isPlayer ? Math.pow(1.06, Math.min(combo - 1, 6)) : 1;
+    const notes = isPlayer
+      ? [440 * pitchBoost, 554.37 * pitchBoost, 659.25 * pitchBoost, 880 * pitchBoost]
+      : [330, 261.63];
     notes.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = "sine";
-      const t = now + idx * 0.045;
+      osc.type = isPlayer ? "triangle" : "sine";
+      const t = now + idx * 0.04;
       osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.08, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      gain.gain.setValueAtTime(isPlayer ? 0.095 : 0.075, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.15);
+      osc.stop(t + 0.17);
     });
+  }
+
+  public playClash(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(85, now + 0.05);
+    gain.gain.setValueAtTime(0.035, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.06);
   }
 
   public playVictory(won: boolean): void {
