@@ -45,6 +45,7 @@ interface MainMenuProps {
   }) => Promise<void>;
   onlineLoading: boolean;
   onlineError: string | null;
+  onlineErrorCode?: string | null;
   onClearError: () => void;
 }
 
@@ -109,6 +110,7 @@ export default function MainMenu({
   onJoinOnlineRoom,
   onlineLoading,
   onlineError,
+  onlineErrorCode,
   onClearError,
 }: MainMenuProps) {
   const [activeTab, setActiveTab] = useState<"bot" | "online">("bot");
@@ -479,8 +481,24 @@ export default function MainMenu({
               </div>
 
               {onlineError && (
-                <div className="rounded-xl border border-rose-500/50 bg-rose-950/50 px-4 py-3 text-xs sm:text-sm font-semibold text-rose-200">
-                  {onlineError}
+                <div className="rounded-xl border border-rose-500/50 bg-rose-950/50 px-4 py-3 text-xs sm:text-sm font-semibold text-rose-200 flex flex-wrap items-center justify-between gap-2.5">
+                  <span>{onlineError}</span>
+                  {onlineErrorCode === "ROOM_EXISTS" && password.trim().length >= 3 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOnlineAction("join");
+                        onClearError();
+                        void onJoinOnlineRoom({
+                          password: password.trim(),
+                          playerName: playerName.trim(),
+                        });
+                      }}
+                      className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-black text-white hover:bg-sky-400 transition cursor-pointer shrink-0"
+                    >
+                      ورود به همین اتاق
+                    </button>
+                  )}
                 </div>
               )}
 

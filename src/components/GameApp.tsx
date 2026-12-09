@@ -35,6 +35,39 @@ interface OnlineSession {
   password: string;
 }
 
+const SESSION_STORAGE_KEY = "state-conquest-online-v1";
+
+interface SavedSession {
+  roomId: string;
+  token: string;
+  password: string;
+  recoveryToken?: string;
+}
+
+function loadSavedSession(): SavedSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as SavedSession;
+  } catch {
+    return null;
+  }
+}
+
+function persistSavedSession(session: SavedSession | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (!session) {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    }
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
 export default function GameApp() {
   const [screen, setScreen] = useState<Screen>("menu");
   const [selectedMapId, setSelectedMapId] = useState<string>("crimson-strait");
@@ -53,6 +86,7 @@ export default function GameApp() {
   );
   const [onlineLoading, setOnlineLoading] = useState<boolean>(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [onlineErrorCode, setOnlineErrorCode] = useState<string | null>(null);
   const [rematchLoading, setRematchLoading] = useState<boolean>(false);
 
   // Authoritative/rendered game state lives in refs for 60fps zero-re-render Canvas performance
@@ -160,6 +194,7 @@ export default function GameApp() {
     async (params: { password: string; playerName: string; mapId: string }) => {
       setOnlineLoading(true);
       setOnlineError(null);
+      setOnlineErrorCode(null);
       try {
         const res = await fetch("/api/rooms", {
           method: "POST",
@@ -171,17 +206,24 @@ export default function GameApp() {
           snapshot?: PublicRoomSnapshot;
           recoveryToken?: string;
           error?: string;
+          code?: string;
         };
         if (!res.ok || !data.token || !data.snapshot) {
           setOnlineError(data.error ?? "خطا در ساخت اتاق.");
+          setOnlineErrorCode(data.code ?? null);
           return;
         }
         lastAppliedVersionRef.current = 0;
         recoveryTokenRef.current = data.recoveryToken ?? null;
-        setOnlineSession({
+        const nextSession: OnlineSession = {
           roomId: data.snapshot.roomId,
           token: data.token,
           password: params.password,
+        };
+        setOnlineSession(nextSession);
+        persistSavedSession({
+          ...nextSession,
+          recoveryToken: data.recoveryToken,
         });
         applyServerSnapshot(data.snapshot, data.recoveryToken);
       } catch {
@@ -193,16 +235,23 @@ export default function GameApp() {
     [applyServerSnapshot]
   );
 
-  // Join existing online password room
+  // Join existing online password room (supports seamless reconnect via stored token)
   const handleJoinOnlineRoom = useCallback(
     async (params: { password: string; playerName: string }) => {
       setOnlineLoading(true);
       setOnlineError(null);
+      setOnlineErrorCode(null);
       try {
+        const saved = loadSavedSession();
         const res = await fetch("/api/rooms", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ op: "join", ...params }),
+          body: JSON.stringify({
+            op: "join",
+            ...params,
+            previousToken: saved?.token,
+            recoveryToken: saved?.recoveryToken,
+          }),
         });
         const data = (await res.json()) as {
           token?: string;
@@ -216,10 +265,15 @@ export default function GameApp() {
         }
         lastAppliedVersionRef.current = 0;
         recoveryTokenRef.current = data.recoveryToken ?? null;
-        setOnlineSession({
+        const nextSession: OnlineSession = {
           roomId: data.snapshot.roomId,
           token: data.token,
           password: params.password,
+        };
+        setOnlineSession(nextSession);
+        persistSavedSession({
+          ...nextSession,
+          recoveryToken: data.recoveryToken,
         });
         applyServerSnapshot(data.snapshot, data.recoveryToken);
       } catch {
@@ -231,7 +285,7 @@ export default function GameApp() {
     [applyServerSnapshot]
   );
 
-  // Exit to main menu (and notify server if leaving an online room)
+  // Exit to main menu (only triggered explicitly by the player clicking Exit)
   const handleExitToMenu = useCallback(async () => {
     const session = onlineSession;
     setOnlineSession(null);
@@ -240,6 +294,7 @@ export default function GameApp() {
     setPaused(false);
     lastAppliedVersionRef.current = 0;
     recoveryTokenRef.current = null;
+    persistSavedSession(null);
     setScreen("menu");
 
     if (session) {
@@ -478,12 +533,11 @@ export default function GameApp() {
 
     let cancelled = false;
     let inFlight = false;
-    let consecutiveForbidden = 0;
     let timerId: ReturnType<typeof setTimeout> | null = null;
 
     const pollInterval =
       screen === "playing-online" && onlineSnapshot?.status === "playing"
-        ? 240
+        ? 250
         : 750;
 
     const poll = async () => {
@@ -499,8 +553,8 @@ export default function GameApp() {
             cache: "no-store",
           });
 
-          if (res.status === 404 && recoveryTokenRef.current) {
-            // Self-heal serverless container if /tmp was recycled instead of dropping the player
+          if ((res.status === 404 || res.status === 403) && recoveryTokenRef.current) {
+            // Self-heal cold or stale serverless containers without ever kicking the player out
             const healRes = await fetch("/api/rooms", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -511,38 +565,31 @@ export default function GameApp() {
               }),
             });
             if (healRes.ok) {
-              consecutiveForbidden = 0;
               const healed = (await healRes.json()) as {
                 snapshot?: PublicRoomSnapshot;
                 recoveryToken?: string;
               };
               if (!cancelled && healed.snapshot) {
                 applyServerSnapshot(healed.snapshot, healed.recoveryToken);
+                persistSavedSession({
+                  ...onlineSession,
+                  recoveryToken: healed.recoveryToken ?? recoveryTokenRef.current ?? undefined,
+                });
               }
-            }
-          } else if (res.status === 403) {
-            consecutiveForbidden += 1;
-            if (consecutiveForbidden >= 4) {
-              const data = (await res.json().catch(() => ({}))) as {
-                error?: string;
-              };
-              if (!cancelled) {
-                setOnlineError(data.error ?? "دسترسی به اتاق منقضی شد.");
-                setOnlineSession(null);
-                setOnlineSnapshot(null);
-                recoveryTokenRef.current = null;
-                setScreen("menu");
-              }
-              return;
             }
           } else if (res.ok) {
-            consecutiveForbidden = 0;
             const data = (await res.json()) as {
               snapshot?: PublicRoomSnapshot;
               recoveryToken?: string;
             };
             if (!cancelled && data.snapshot) {
               applyServerSnapshot(data.snapshot, data.recoveryToken);
+              if (data.recoveryToken) {
+                persistSavedSession({
+                  ...onlineSession,
+                  recoveryToken: data.recoveryToken,
+                });
+              }
             }
           }
         } catch {
@@ -583,7 +630,11 @@ export default function GameApp() {
         onJoinOnlineRoom={handleJoinOnlineRoom}
         onlineLoading={onlineLoading}
         onlineError={onlineError}
-        onClearError={() => setOnlineError(null)}
+        onlineErrorCode={onlineErrorCode}
+        onClearError={() => {
+          setOnlineError(null);
+          setOnlineErrorCode(null);
+        }}
       />
     );
   }

@@ -130,13 +130,30 @@ async function testHighConcurrencyRoomStore() {
     assert.equal(mapSwitch.snapshot?.mapId, "twin-archipelago");
   }
 
-  // Second player joins with the exact same password (with Persian digits variant)
+  // Second player joins with the exact same password
   const joined = await joinRoom({ password: pass, playerName: "بازیکن دو" });
   assert.equal(joined.ok, true);
   if (!joined.ok) return;
   assert.equal(joined.snapshot.status, "countdown");
 
-  // Third player rejected when room is full
+  // Rehydrating an older p1 envelope (without p2) must NEVER drop p2
+  const merged = await rehydrateRoom({
+    recoveryToken: created.recoveryToken,
+    token: created.token,
+  });
+  assert.equal(merged.ok, true);
+  if (merged.ok) {
+    assert.ok(merged.snapshot.players.p2 !== null, "Smart merge must preserve p2");
+  }
+
+  // Player 2 reconnecting with previousToken must succeed seamlessly
+  const reconnectedP2 = await joinRoom({
+    password: pass,
+    previousToken: joined.token,
+  });
+  assert.equal(reconnectedP2.ok, true, "Returning p2 should reconnect smoothly");
+
+  // Third player rejected while both p1 and p2 are actively online
   const third = await joinRoom({ password: pass, playerName: "سوم" });
   assert.equal(third.ok, false);
 

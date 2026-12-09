@@ -66,6 +66,7 @@ export async function POST(request: Request) {
       playerName?: string;
       roomId?: string;
       token?: string;
+      previousToken?: string;
       recoveryToken?: string;
       action?: RoomActionPayload;
     };
@@ -93,6 +94,8 @@ export async function POST(request: Request) {
       const result = await joinRoom({
         password: body.password ?? "",
         playerName: body.playerName,
+        previousToken: body.previousToken,
+        recoveryToken: body.recoveryToken,
       });
       if (!result.ok) {
         return NextResponse.json({ error: result.error }, { status: result.status });

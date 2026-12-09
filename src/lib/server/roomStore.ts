@@ -492,6 +492,8 @@ export async function createRoom(params: {
 export async function joinRoom(params: {
   password: string;
   playerName?: string;
+  previousToken?: string;
+  recoveryToken?: string;
 }): Promise<
   | { ok: true; token: string; snapshot: PublicRoomSnapshot; recoveryToken: string }
   | { ok: false; status: number; error: string }
@@ -508,7 +510,15 @@ export async function joinRoom(params: {
 
   return withRoomLock(roomId, async () => {
     const now = Date.now();
-    const room = await readRoomFromDisk(roomId);
+    let room = await readRoomFromDisk(roomId);
+
+    // Allow a returning player to restore the room if their verified recovery envelope matches
+    if (!room && params.recoveryToken) {
+      const verified = verifyRoomRecovery(params.recoveryToken);
+      if (verified && verified.roomId === roomId) {
+        room = verified;
+      }
+    }
 
     if (!room) {
       return {
@@ -520,11 +530,58 @@ export async function joinRoom(params: {
 
     advanceRoomState(room, now);
 
+    // 1. Instant seamless reconnect if this player already owns seat p1 or p2
+    if (params.previousToken) {
+      if (room.players.p1.token === params.previousToken) {
+        room.players.p1.lastSeenAt = now;
+        room.updatedAt = now;
+        await writeRoomToDisk(room);
+        return {
+          ok: true,
+          token: room.players.p1.token,
+          snapshot: buildPublicSnapshot(room, "p1", now),
+          recoveryToken: signRoomRecovery(room),
+        };
+      }
+      if (room.players.p2 && room.players.p2.token === params.previousToken) {
+        room.players.p2.lastSeenAt = now;
+        room.updatedAt = now;
+        await writeRoomToDisk(room);
+        return {
+          ok: true,
+          token: room.players.p2.token,
+          snapshot: buildPublicSnapshot(room, "p2", now),
+          recoveryToken: signRoomRecovery(room),
+        };
+      }
+    }
+
+    // 2. Block a 3rd player only if p2 is actively connected right now
     if (room.players.p2 !== null) {
+      const p2Active = now - room.players.p2.lastSeenAt < 10_000;
+      if (p2Active) {
+        return {
+          ok: false,
+          status: 409,
+          error: "ظرفیت این اتاق تکمیل است (۲ از ۲ بازیکن فعال).",
+        };
+      }
+      // p2 disconnected >10s ago: allow reclaiming the p2 seat cleanly
+      const reclaimToken = crypto.randomBytes(16).toString("hex");
+      room.players.p2 = {
+        token: reclaimToken,
+        name: playerName,
+        ready: true,
+        lastSeenAt: now,
+      };
+      room.updatedAt = now;
+      room.version += 1;
+      await writeRoomToDisk(room);
       return {
-        ok: false,
-        status: 409,
-        error: "ظرفیت این اتاق تکمیل است (۲ از ۲ بازیکن).",
+        ok: true,
+        token: reclaimToken,
+        snapshot: buildPublicSnapshot(room, "p2", now),
+        recoveryToken: signRoomRecovery(room),
       };
     }
 
@@ -614,8 +671,8 @@ export async function rehydrateRoom(params: {
     return { ok: false, status: 400, error: "اطلاعات بازیابی اتاق نامعتبر است." };
   }
 
-  const role = resolvePlayerRole(verified, params.token);
-  if (!role) {
+  const verifiedRole = resolvePlayerRole(verified, params.token);
+  if (!verifiedRole) {
     return { ok: false, status: 403, error: "دسترسی به این اتاق مجاز نیست." };
   }
 
@@ -623,16 +680,33 @@ export async function rehydrateRoom(params: {
     const now = Date.now();
     const existing = await readRoomFromDisk(verified.roomId);
 
-    // If a newer version already exists on disk, prefer the fresher authoritative record
-    let active = verified;
-    if (existing && existing.version >= verified.version) {
-      const existingRole = resolvePlayerRole(existing, params.token);
-      if (!existingRole) {
-        return { ok: false, status: 403, error: "دسترسی به این اتاق مجاز نیست." };
+    // Non-destructive merge: choose the fresher state and NEVER drop p2
+    let active: RoomRecord;
+    if (existing) {
+      const existingNewer =
+        existing.version > verified.version ||
+        (existing.version === verified.version &&
+          existing.game.tick >= verified.game.tick);
+      active = existingNewer ? existing : verified;
+      const other = existingNewer ? verified : existing;
+
+      if (!active.players.p2 && other.players.p2) {
+        active.players.p2 = other.players.p2;
+        if (active.status === "waiting" && active.players.p1.ready && active.players.p2.ready) {
+          active.status =
+            other.status === "playing" ? "playing" : "countdown";
+          active.countdownEndsAt =
+            active.status === "countdown"
+              ? other.countdownEndsAt ?? now + COUNTDOWN_DURATION_MS
+              : null;
+        }
+        active.version += 1;
       }
-      active = existing;
+    } else {
+      active = verified;
     }
 
+    const role = resolvePlayerRole(active, params.token) ?? verifiedRole;
     const player = role === "p1" ? active.players.p1 : active.players.p2;
     if (player) {
       player.lastSeenAt = now;
