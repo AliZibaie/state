@@ -4,17 +4,19 @@ import {
   getStoreDiagnostics,
   joinRoom,
   performRoomAction,
+  rehydrateRoom,
   syncRoom,
   type RoomActionPayload,
 } from "@/lib/server/roomStore";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const preferredRegion = "iad1";
 
 /**
- * Unified single-endpoint room API.
- * Consolidating create, join, state sync, and actions into one route ensures
- * all requests share the same serverless instance, in-memory LRU cache, and /tmp directory.
+ * Unified single-endpoint room API pinned to one region.
+ * Supports HMAC-signed room recovery envelopes so serverless containers with
+ * ephemeral /tmp storage automatically self-heal without dropping active matches.
  */
 export async function GET(request: Request) {
   try {
@@ -37,7 +39,10 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json(
-      { snapshot: result.snapshot },
+      {
+        snapshot: result.snapshot,
+        recoveryToken: result.recoveryToken,
+      },
       {
         headers: {
           "Cache-Control": "no-store, no-cache, must-revalidate",
@@ -55,12 +60,13 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as {
-      op?: "create" | "join" | "action";
+      op?: "create" | "join" | "action" | "rehydrate";
       password?: string;
       mapId?: string;
       playerName?: string;
       roomId?: string;
       token?: string;
+      recoveryToken?: string;
       action?: RoomActionPayload;
     };
 
@@ -71,11 +77,15 @@ export async function POST(request: Request) {
         playerName: body.playerName,
       });
       if (!result.ok) {
-        return NextResponse.json({ error: result.error }, { status: result.status });
+        return NextResponse.json(
+          { error: result.error, code: result.code },
+          { status: result.status }
+        );
       }
       return NextResponse.json({
         token: result.token,
         snapshot: result.snapshot,
+        recoveryToken: result.recoveryToken,
       });
     }
 
@@ -90,6 +100,27 @@ export async function POST(request: Request) {
       return NextResponse.json({
         token: result.token,
         snapshot: result.snapshot,
+        recoveryToken: result.recoveryToken,
+      });
+    }
+
+    if (body.op === "rehydrate") {
+      if (!body.recoveryToken || !body.token) {
+        return NextResponse.json(
+          { error: "اطلاعات بازیابی ناقص است." },
+          { status: 400 }
+        );
+      }
+      const result = await rehydrateRoom({
+        recoveryToken: body.recoveryToken,
+        token: body.token,
+      });
+      if (!result.ok) {
+        return NextResponse.json({ error: result.error }, { status: result.status });
+      }
+      return NextResponse.json({
+        snapshot: result.snapshot,
+        recoveryToken: result.recoveryToken,
       });
     }
 
@@ -104,11 +135,15 @@ export async function POST(request: Request) {
         roomId: body.roomId,
         token: body.token,
         action: body.action,
+        recoveryToken: body.recoveryToken,
       });
       if (!result.ok) {
         return NextResponse.json({ error: result.error }, { status: result.status });
       }
-      return NextResponse.json({ snapshot: result.snapshot });
+      return NextResponse.json({
+        snapshot: result.snapshot,
+        recoveryToken: result.recoveryToken,
+      });
     }
 
     return NextResponse.json({ error: "عملیات نامعتبر است." }, { status: 400 });

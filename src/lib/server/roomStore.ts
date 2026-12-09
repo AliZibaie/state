@@ -16,12 +16,69 @@ const BASE_ROOMS_DIR =
 
 const WAITING_TTL_MS = 15 * 60 * 1000;
 const PLAYING_TTL_MS = 10 * 60 * 1000;
-const FINISHED_TTL_MS = 5 * 60 * 1000;
-const ONLINE_HEARTBEAT_MS = 8000;
+const FINISHED_TTL_MS = 3 * 60 * 1000;
+const ONLINE_HEARTBEAT_MS = 12_000;
 const COUNTDOWN_DURATION_MS = 2000;
 const MAX_CACHE_ENTRIES = 2000;
 const CACHE_STAT_RECHECK_MS = 200;
 const GC_INTERVAL_MS = 60_000;
+
+const RECOVERY_SECRET = crypto
+  .createHash("sha256")
+  .update(
+    `state-conquest-recovery-v1:${
+      process.env.ROOM_SIGNING_SECRET ||
+      process.env.VERCEL_PROJECT_ID ||
+      "state-conquest-default-key"
+    }`
+  )
+  .digest();
+
+/**
+ * Produces a compact HMAC-SHA256 signed recovery envelope of a RoomRecord.
+ * Allows serverless containers with ephemeral /tmp storage to self-heal seamlessly
+ * without ever kicking active players out of a match.
+ */
+export function signRoomRecovery(room: RoomRecord): string {
+  const payload = Buffer.from(JSON.stringify(room), "utf8").toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", RECOVERY_SECRET)
+    .update(payload)
+    .digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+function verifyRoomRecovery(envelope: string): RoomRecord | null {
+  if (typeof envelope !== "string") return null;
+  const dotIdx = envelope.indexOf(".");
+  if (dotIdx <= 0) return null;
+  const payload = envelope.slice(0, dotIdx);
+  const sig = envelope.slice(dotIdx + 1);
+  if (!payload || !sig) return null;
+
+  const expected = crypto
+    .createHmac("sha256", RECOVERY_SECRET)
+    .update(payload)
+    .digest("base64url");
+
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8")
+    ) as RoomRecord;
+    if (!parsed || typeof parsed.roomId !== "string" || !parsed.players?.p1) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 interface CacheEntry {
   record: RoomRecord;
@@ -368,8 +425,8 @@ export async function createRoom(params: {
   mapId?: string;
   playerName?: string;
 }): Promise<
-  | { ok: true; token: string; snapshot: PublicRoomSnapshot }
-  | { ok: false; status: number; error: string }
+  | { ok: true; token: string; snapshot: PublicRoomSnapshot; recoveryToken: string }
+  | { ok: false; status: number; error: string; code?: string }
 > {
   triggerOpportunisticGc();
 
@@ -386,22 +443,16 @@ export async function createRoom(params: {
     const now = Date.now();
     const existing = await readRoomFromDisk(roomId);
 
+    // Strictly prevent overwriting any existing non-expired room with the same password
     if (existing) {
       advanceRoomState(existing, now);
-      const p1Alive = now - existing.players.p1.lastSeenAt < 45_000;
-      const p2Alive =
-        existing.players.p2 !== null &&
-        now - existing.players.p2.lastSeenAt < 45_000;
-
-      // Protect active rooms that still have connected players
-      if (existing.status !== "finished" && (p1Alive || p2Alive)) {
-        return {
-          ok: false,
-          status: 409,
-          error:
-            "این رمز هم‌اکنون برای یک اتاق فعال استفاده می‌شود. رمز دیگری انتخاب کنید یا وارد اتاق شوید.",
-        };
-      }
+      return {
+        ok: false,
+        status: 409,
+        code: "ROOM_EXISTS",
+        error:
+          "اتاقی با این رمز هم‌اکنون فعال است و نمی‌تواند دوباره ساخته شود. رمز دیگری انتخاب کنید یا از «ورود با رمز دوست» وارد شوید.",
+      };
     }
 
     const token = crypto.randomBytes(16).toString("hex");
@@ -433,6 +484,7 @@ export async function createRoom(params: {
       ok: true,
       token,
       snapshot: buildPublicSnapshot(record, "p1", now),
+      recoveryToken: signRoomRecovery(record),
     };
   });
 }
@@ -441,7 +493,7 @@ export async function joinRoom(params: {
   password: string;
   playerName?: string;
 }): Promise<
-  | { ok: true; token: string; snapshot: PublicRoomSnapshot }
+  | { ok: true; token: string; snapshot: PublicRoomSnapshot; recoveryToken: string }
   | { ok: false; status: number; error: string }
 > {
   triggerOpportunisticGc();
@@ -469,14 +521,11 @@ export async function joinRoom(params: {
     advanceRoomState(room, now);
 
     if (room.players.p2 !== null) {
-      const p2Stale = now - room.players.p2.lastSeenAt > 30_000;
-      if (!p2Stale || room.status === "playing") {
-        return {
-          ok: false,
-          status: 409,
-          error: "ظرفیت این اتاق تکمیل است (۲ از ۲ بازیکن).",
-        };
-      }
+      return {
+        ok: false,
+        status: 409,
+        error: "ظرفیت این اتاق تکمیل است (۲ از ۲ بازیکن).",
+      };
     }
 
     const token = crypto.randomBytes(16).toString("hex");
@@ -487,7 +536,7 @@ export async function joinRoom(params: {
       lastSeenAt: now,
     };
 
-    // Start short 3-second countdown automatically once both players are ready
+    // Start short countdown automatically once both players are ready
     if (room.players.p1.ready && room.players.p2.ready && room.status === "waiting") {
       room.status = "countdown";
       room.countdownEndsAt = now + COUNTDOWN_DURATION_MS;
@@ -501,6 +550,7 @@ export async function joinRoom(params: {
       ok: true,
       token,
       snapshot: buildPublicSnapshot(room, "p2", now),
+      recoveryToken: signRoomRecovery(room),
     };
   });
 }
@@ -509,7 +559,7 @@ export async function syncRoom(params: {
   roomId: string;
   token: string;
 }): Promise<
-  | { ok: true; snapshot: PublicRoomSnapshot }
+  | { ok: true; snapshot: PublicRoomSnapshot; recoveryToken: string }
   | { ok: false; status: number; error: string }
 > {
   if (!params.roomId || !params.token) {
@@ -520,7 +570,7 @@ export async function syncRoom(params: {
     const now = Date.now();
     const room = await readRoomFromDisk(params.roomId);
     if (!room) {
-      return { ok: false, status: 404, error: "اتاق بسته شده یا منقضی شده است." };
+      return { ok: false, status: 404, error: "اتاق روی این نمونه پیدا نشد." };
     }
 
     const role = resolvePlayerRole(room, params.token);
@@ -543,6 +593,58 @@ export async function syncRoom(params: {
     return {
       ok: true,
       snapshot: buildPublicSnapshot(room, role, now),
+      recoveryToken: signRoomRecovery(room),
+    };
+  });
+}
+
+/**
+ * Self-heals an ephemeral serverless container by restoring a verified signed room
+ * record if the local /tmp directory was recycled or routed to a cold instance.
+ */
+export async function rehydrateRoom(params: {
+  recoveryToken: string;
+  token: string;
+}): Promise<
+  | { ok: true; snapshot: PublicRoomSnapshot; recoveryToken: string }
+  | { ok: false; status: number; error: string }
+> {
+  const verified = verifyRoomRecovery(params.recoveryToken);
+  if (!verified) {
+    return { ok: false, status: 400, error: "اطلاعات بازیابی اتاق نامعتبر است." };
+  }
+
+  const role = resolvePlayerRole(verified, params.token);
+  if (!role) {
+    return { ok: false, status: 403, error: "دسترسی به این اتاق مجاز نیست." };
+  }
+
+  return withRoomLock(verified.roomId, async () => {
+    const now = Date.now();
+    const existing = await readRoomFromDisk(verified.roomId);
+
+    // If a newer version already exists on disk, prefer the fresher authoritative record
+    let active = verified;
+    if (existing && existing.version >= verified.version) {
+      const existingRole = resolvePlayerRole(existing, params.token);
+      if (!existingRole) {
+        return { ok: false, status: 403, error: "دسترسی به این اتاق مجاز نیست." };
+      }
+      active = existing;
+    }
+
+    const player = role === "p1" ? active.players.p1 : active.players.p2;
+    if (player) {
+      player.lastSeenAt = now;
+    }
+    active.updatedAt = now;
+    advanceRoomState(active, now);
+    await writeRoomToDisk(active);
+
+    return {
+      ok: true,
+      snapshot: buildPublicSnapshot(active, role, now),
+      recoveryToken: signRoomRecovery(active),
     };
   });
 }
@@ -558,8 +660,9 @@ export async function performRoomAction(params: {
   roomId: string;
   token: string;
   action: RoomActionPayload;
+  recoveryToken?: string;
 }): Promise<
-  | { ok: true; snapshot: PublicRoomSnapshot | null }
+  | { ok: true; snapshot: PublicRoomSnapshot | null; recoveryToken?: string }
   | { ok: false; status: number; error: string }
 > {
   if (!params.roomId || !params.token || !params.action) {
@@ -568,7 +671,16 @@ export async function performRoomAction(params: {
 
   return withRoomLock(params.roomId, async () => {
     const now = Date.now();
-    const room = await readRoomFromDisk(params.roomId);
+    let room = await readRoomFromDisk(params.roomId);
+
+    // Auto-rehydrate from verified signed envelope if this container lost /tmp
+    if (!room && params.recoveryToken && params.action.type !== "leave") {
+      const verified = verifyRoomRecovery(params.recoveryToken);
+      if (verified && verified.roomId === params.roomId) {
+        room = verified;
+      }
+    }
+
     if (!room) {
       return { ok: false, status: 404, error: "اتاق دیگر وجود ندارد." };
     }
@@ -607,7 +719,11 @@ export async function performRoomAction(params: {
         }
       }
       await writeRoomToDisk(room);
-      return { ok: true, snapshot: buildPublicSnapshot(room, role, now) };
+      return {
+        ok: true,
+        snapshot: buildPublicSnapshot(room, role, now),
+        recoveryToken: signRoomRecovery(room),
+      };
     }
 
     if (action.type === "setMap") {
@@ -624,7 +740,11 @@ export async function performRoomAction(params: {
       room.version += 1;
       room.updatedAt = now;
       await writeRoomToDisk(room);
-      return { ok: true, snapshot: buildPublicSnapshot(room, role, now) };
+      return {
+        ok: true,
+        snapshot: buildPublicSnapshot(room, role, now),
+        recoveryToken: signRoomRecovery(room),
+      };
     }
 
     if (action.type === "ready") {
@@ -643,7 +763,11 @@ export async function performRoomAction(params: {
         room.updatedAt = now;
         await writeRoomToDisk(room);
       }
-      return { ok: true, snapshot: buildPublicSnapshot(room, role, now) };
+      return {
+        ok: true,
+        snapshot: buildPublicSnapshot(room, role, now),
+        recoveryToken: signRoomRecovery(room),
+      };
     }
 
     if (action.type === "rematch") {
@@ -660,13 +784,16 @@ export async function performRoomAction(params: {
         room.updatedAt = now;
         await writeRoomToDisk(room);
       }
-      return { ok: true, snapshot: buildPublicSnapshot(room, role, now) };
+      return {
+        ok: true,
+        snapshot: buildPublicSnapshot(room, role, now),
+        recoveryToken: signRoomRecovery(room),
+      };
     }
 
     if (action.type === "leave") {
       if (role === "p1") {
         if (room.players.p2 && room.status === "playing") {
-          // Host forfeits mid-match -> p2 wins cleanly
           room.game.winner = "p2";
           room.status = "finished";
           room.players.p1.lastSeenAt = 0;
@@ -674,7 +801,6 @@ export async function performRoomAction(params: {
           room.updatedAt = now;
           await writeRoomToDisk(room);
         } else if (room.players.p2 && room.status === "waiting") {
-          // Promote p2 to host so the waiting room stays usable
           room.players.p1 = room.players.p2;
           room.players.p2 = null;
           room.status = "waiting";
@@ -687,7 +813,6 @@ export async function performRoomAction(params: {
         }
       } else {
         if (room.status === "playing") {
-          // Guest forfeits mid-match -> p1 wins immediately
           room.game.winner = "p1";
           room.status = "finished";
           room.players.p2 = null;

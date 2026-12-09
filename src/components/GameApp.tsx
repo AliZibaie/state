@@ -61,6 +61,7 @@ export default function GameApp() {
   );
   const eventsQueueRef = useRef<GameEvent[]>([]);
   const lastAppliedVersionRef = useRef<number>(0);
+  const recoveryTokenRef = useRef<string | null>(null);
   const winnerSoundPlayedRef = useRef<boolean>(false);
 
   // Throttled HUD snapshot derived from stateRef
@@ -84,10 +85,14 @@ export default function GameApp() {
   }, []);
 
   // Reconcile incoming authoritative server snapshot cleanly without flicker
-  const applyServerSnapshot = useCallback((snapshot: PublicRoomSnapshot) => {
-    if (snapshot.version < lastAppliedVersionRef.current) {
-      return;
-    }
+  const applyServerSnapshot = useCallback(
+    (snapshot: PublicRoomSnapshot, recoveryToken?: string) => {
+      if (recoveryToken) {
+        recoveryTokenRef.current = recoveryToken;
+      }
+      if (snapshot.version < lastAppliedVersionRef.current) {
+        return;
+      }
 
     const prev = stateRef.current;
     const nextGame = cloneGameState(snapshot.game);
@@ -164,6 +169,7 @@ export default function GameApp() {
         const data = (await res.json()) as {
           token?: string;
           snapshot?: PublicRoomSnapshot;
+          recoveryToken?: string;
           error?: string;
         };
         if (!res.ok || !data.token || !data.snapshot) {
@@ -171,12 +177,13 @@ export default function GameApp() {
           return;
         }
         lastAppliedVersionRef.current = 0;
+        recoveryTokenRef.current = data.recoveryToken ?? null;
         setOnlineSession({
           roomId: data.snapshot.roomId,
           token: data.token,
           password: params.password,
         });
-        applyServerSnapshot(data.snapshot);
+        applyServerSnapshot(data.snapshot, data.recoveryToken);
       } catch {
         setOnlineError("ارتباط با سرور برقرار نشد. اینترنت خود را بررسی کنید.");
       } finally {
@@ -200,6 +207,7 @@ export default function GameApp() {
         const data = (await res.json()) as {
           token?: string;
           snapshot?: PublicRoomSnapshot;
+          recoveryToken?: string;
           error?: string;
         };
         if (!res.ok || !data.token || !data.snapshot) {
@@ -207,12 +215,13 @@ export default function GameApp() {
           return;
         }
         lastAppliedVersionRef.current = 0;
+        recoveryTokenRef.current = data.recoveryToken ?? null;
         setOnlineSession({
           roomId: data.snapshot.roomId,
           token: data.token,
           password: params.password,
         });
-        applyServerSnapshot(data.snapshot);
+        applyServerSnapshot(data.snapshot, data.recoveryToken);
       } catch {
         setOnlineError("ارتباط با سرور برقرار نشد. دوباره تلاش کنید.");
       } finally {
@@ -230,6 +239,7 @@ export default function GameApp() {
     setWinnerState(null);
     setPaused(false);
     lastAppliedVersionRef.current = 0;
+    recoveryTokenRef.current = null;
     setScreen("menu");
 
     if (session) {
@@ -262,12 +272,16 @@ export default function GameApp() {
             op: "action",
             roomId: onlineSession.roomId,
             token: onlineSession.token,
+            recoveryToken: recoveryTokenRef.current ?? undefined,
             action: { type: "setMap", mapId },
           }),
         });
-        const data = (await res.json()) as { snapshot?: PublicRoomSnapshot };
+        const data = (await res.json()) as {
+          snapshot?: PublicRoomSnapshot;
+          recoveryToken?: string;
+        };
         if (res.ok && data.snapshot) {
-          applyServerSnapshot(data.snapshot);
+          applyServerSnapshot(data.snapshot, data.recoveryToken);
         }
       } catch {
         // Ignore transient failure
@@ -284,17 +298,21 @@ export default function GameApp() {
       const res = await fetch("/api/rooms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          op: "action",
-          roomId: onlineSession.roomId,
-          token: onlineSession.token,
-          action: { type: "rematch" },
-        }),
-      });
-      const data = (await res.json()) as { snapshot?: PublicRoomSnapshot };
-      if (res.ok && data.snapshot) {
-        applyServerSnapshot(data.snapshot);
-      }
+          body: JSON.stringify({
+            op: "action",
+            roomId: onlineSession.roomId,
+            token: onlineSession.token,
+            recoveryToken: recoveryTokenRef.current ?? undefined,
+            action: { type: "rematch" },
+          }),
+        });
+        const data = (await res.json()) as {
+          snapshot?: PublicRoomSnapshot;
+          recoveryToken?: string;
+        };
+        if (res.ok && data.snapshot) {
+          applyServerSnapshot(data.snapshot, data.recoveryToken);
+        }
     } catch {
       // Ignore transient error
     } finally {
@@ -340,12 +358,16 @@ export default function GameApp() {
                 op: "action",
                 roomId: onlineSession.roomId,
                 token: onlineSession.token,
+                recoveryToken: recoveryTokenRef.current ?? undefined,
                 action: { type: "attack", fromIds, toId, ratio },
               }),
             });
-            const data = (await res.json()) as { snapshot?: PublicRoomSnapshot };
+            const data = (await res.json()) as {
+              snapshot?: PublicRoomSnapshot;
+              recoveryToken?: string;
+            };
             if (res.ok && data.snapshot) {
-              applyServerSnapshot(data.snapshot);
+              applyServerSnapshot(data.snapshot, data.recoveryToken);
             }
           } catch {
             // Next sync tick will smoothly reconcile state
@@ -456,13 +478,13 @@ export default function GameApp() {
 
     let cancelled = false;
     let inFlight = false;
-    let consecutiveMissing = 0;
+    let consecutiveForbidden = 0;
     let timerId: ReturnType<typeof setTimeout> | null = null;
 
     const pollInterval =
       screen === "playing-online" && onlineSnapshot?.status === "playing"
-        ? 110
-        : 380;
+        ? 240
+        : 750;
 
     const poll = async () => {
       if (cancelled) return;
@@ -476,29 +498,55 @@ export default function GameApp() {
           const res = await fetch(`/api/rooms?${qs.toString()}`, {
             cache: "no-store",
           });
-          if (res.status === 404 || res.status === 403) {
-            consecutiveMissing += 1;
-            if (consecutiveMissing >= 3) {
+
+          if (res.status === 404 && recoveryTokenRef.current) {
+            // Self-heal serverless container if /tmp was recycled instead of dropping the player
+            const healRes = await fetch("/api/rooms", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                op: "rehydrate",
+                token: onlineSession.token,
+                recoveryToken: recoveryTokenRef.current,
+              }),
+            });
+            if (healRes.ok) {
+              consecutiveForbidden = 0;
+              const healed = (await healRes.json()) as {
+                snapshot?: PublicRoomSnapshot;
+                recoveryToken?: string;
+              };
+              if (!cancelled && healed.snapshot) {
+                applyServerSnapshot(healed.snapshot, healed.recoveryToken);
+              }
+            }
+          } else if (res.status === 403) {
+            consecutiveForbidden += 1;
+            if (consecutiveForbidden >= 4) {
               const data = (await res.json().catch(() => ({}))) as {
                 error?: string;
               };
               if (!cancelled) {
-                setOnlineError(data.error ?? "اتاق بسته شده است.");
+                setOnlineError(data.error ?? "دسترسی به اتاق منقضی شد.");
                 setOnlineSession(null);
                 setOnlineSnapshot(null);
+                recoveryTokenRef.current = null;
                 setScreen("menu");
               }
               return;
             }
           } else if (res.ok) {
-            consecutiveMissing = 0;
-            const data = (await res.json()) as { snapshot?: PublicRoomSnapshot };
+            consecutiveForbidden = 0;
+            const data = (await res.json()) as {
+              snapshot?: PublicRoomSnapshot;
+              recoveryToken?: string;
+            };
             if (!cancelled && data.snapshot) {
-              applyServerSnapshot(data.snapshot);
+              applyServerSnapshot(data.snapshot, data.recoveryToken);
             }
           }
         } catch {
-          // Transient network hiccup; retry next cycle
+          // Transient network hiccup; keep player in match and retry next cycle
         } finally {
           inFlight = false;
         }

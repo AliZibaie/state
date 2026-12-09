@@ -19,6 +19,7 @@ import {
   joinRoom,
   normalizePassword,
   performRoomAction,
+  rehydrateRoom,
   syncRoom,
 } from "../src/lib/server/roomStore";
 
@@ -83,9 +84,40 @@ async function testHighConcurrencyRoomStore() {
   assert.equal(created.ok, true);
   if (!created.ok) return;
 
-  // Duplicate active password should be rejected on create
+  // Duplicate active password should be strictly rejected with 409 on create
   const dup = await createRoom({ password: pass, mapId: "blitz-arena" });
   assert.equal(dup.ok, false);
+  if (!dup.ok) {
+    assert.equal(dup.status, 409);
+  }
+
+  // Verify self-healing rehydration after simulated ephemeral /tmp container wipe
+  const baseDirCheck =
+    process.env.STATE_ROOMS_DIR ||
+    path.join(os.tmpdir(), "state-conquest-rooms");
+  const roomFile = path.join(
+    baseDirCheck,
+    created.snapshot.roomId.slice(0, 2),
+    `${created.snapshot.roomId}.json`
+  );
+  await fs.unlink(roomFile);
+
+  // Tampered recovery token must be rejected
+  const tampered = await rehydrateRoom({
+    recoveryToken: created.recoveryToken + "x",
+    token: created.token,
+  });
+  assert.equal(tampered.ok, false);
+
+  // Valid signed recovery token restores the room cleanly
+  const healed = await rehydrateRoom({
+    recoveryToken: created.recoveryToken,
+    token: created.token,
+  });
+  assert.equal(healed.ok, true);
+  if (healed.ok) {
+    assert.equal(healed.snapshot.roomId, created.snapshot.roomId);
+  }
 
   // Host can switch map while waiting
   const mapSwitch = await performRoomAction({
