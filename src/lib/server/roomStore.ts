@@ -379,7 +379,7 @@ export async function createRoom(params: {
   }
 
   const roomId = deriveRoomId(check.normalized);
-  const map = getMapById(params.mapId ?? "twin-archipelago");
+  const map = getMapById(params.mapId ?? "persia-gulf");
   const playerName = sanitizePlayerName(params.playerName, "فرمانده ۱");
 
   return withRoomLock(roomId, async () => {

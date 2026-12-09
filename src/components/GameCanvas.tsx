@@ -45,6 +45,7 @@ interface GameCanvasProps {
   playerFaction: Exclude<FactionId, "neutral">;
   sendRatio: number;
   interactive: boolean;
+  selectAllTrigger?: number;
   onDispatch: (fromIds: number[], toId: number, ratio: number) => void;
 }
 
@@ -58,13 +59,27 @@ function toPersianNum(value: number): string {
 }
 
 /**
- * Draws a closed polygon path with subtly rounded corners so Voronoi territories
- * look like smooth stylized islands/provinces.
+ * Projects a logical map coordinate (1000 x 620) into display-space coordinates.
+ * In portrait mode (mobile phones), rotates 90 degrees counter-clockwise into 620 x 1000
+ * so the map fills the tall viewport and Player 1 naturally starts at the bottom.
+ */
+function projectPoint(p: Point, isPortrait: boolean): Point {
+  if (!isPortrait) return p;
+  return { x: p.y, y: MAP_WIDTH - p.x };
+}
+
+function projectPolygon(poly: Point[], isPortrait: boolean): Point[] {
+  if (!isPortrait) return poly;
+  return poly.map((p) => ({ x: p.y, y: MAP_WIDTH - p.x }));
+}
+
+/**
+ * Traces a closed polygon path with subtly rounded corners for natural coastlines.
  */
 function traceRoundedPolygon(
   ctx: CanvasRenderingContext2D,
   points: Point[],
-  cornerRadius = 11
+  cornerRadius = 9
 ): void {
   const n = points.length;
   if (n < 3) return;
@@ -103,19 +118,23 @@ function drawCrownIcon(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
-  color: string
+  color: string,
+  iconScale = 1
 ): void {
   ctx.save();
   ctx.translate(cx, cy);
+  ctx.scale(iconScale, iconScale);
   ctx.fillStyle = color;
+  ctx.shadowColor = "rgba(251, 191, 36, 0.65)";
+  ctx.shadowBlur = 6;
   ctx.beginPath();
-  ctx.moveTo(-8, 4);
-  ctx.lineTo(-9, -4);
-  ctx.lineTo(-4, 0);
-  ctx.lineTo(0, -6);
-  ctx.lineTo(4, 0);
-  ctx.lineTo(9, -4);
-  ctx.lineTo(8, 4);
+  ctx.moveTo(-9, 4.5);
+  ctx.lineTo(-10, -4.5);
+  ctx.lineTo(-4.5, 0);
+  ctx.lineTo(0, -6.5);
+  ctx.lineTo(4.5, 0);
+  ctx.lineTo(10, -4.5);
+  ctx.lineTo(9, 4.5);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
@@ -125,24 +144,26 @@ function drawFortressIcon(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
-  color: string
+  color: string,
+  iconScale = 1
 ): void {
   ctx.save();
   ctx.translate(cx, cy);
+  ctx.scale(iconScale, iconScale);
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.moveTo(-7, -4);
-  ctx.lineTo(-4, -4);
-  ctx.lineTo(-4, -1);
-  ctx.lineTo(-2, -1);
-  ctx.lineTo(-2, -4);
-  ctx.lineTo(2, -4);
-  ctx.lineTo(2, -1);
-  ctx.lineTo(4, -1);
-  ctx.lineTo(4, -4);
-  ctx.lineTo(7, -4);
-  ctx.lineTo(7, 4);
-  ctx.lineTo(-7, 4);
+  ctx.moveTo(-7.5, -4.5);
+  ctx.lineTo(-4.2, -4.5);
+  ctx.lineTo(-4.2, -1);
+  ctx.lineTo(-1.8, -1);
+  ctx.lineTo(-1.8, -4.5);
+  ctx.lineTo(1.8, -4.5);
+  ctx.lineTo(1.8, -1);
+  ctx.lineTo(4.2, -1);
+  ctx.lineTo(4.2, -4.5);
+  ctx.lineTo(7.5, -4.5);
+  ctx.lineTo(7.5, 4.5);
+  ctx.lineTo(-7.5, 4.5);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
@@ -154,12 +175,12 @@ export default function GameCanvas({
   playerFaction,
   sendRatio,
   interactive,
+  selectAllTrigger = 0,
   onDispatch,
 }: GameCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Store latest props inside refs so the 60fps canvas loop never restarts
   const sendRatioRef = useRef(sendRatio);
   sendRatioRef.current = sendRatio;
   const playerFactionRef = useRef(playerFaction);
@@ -169,7 +190,6 @@ export default function GameCanvas({
   const onDispatchRef = useRef(onDispatch);
   onDispatchRef.current = onDispatch;
 
-  // Pointer interaction state stored outside React state for zero-latency responsiveness
   const interactionRef = useRef<{
     isDragging: boolean;
     pointerId: number | null;
@@ -204,7 +224,25 @@ export default function GameCanvas({
     offsetY: number;
     width: number;
     height: number;
-  }>({ scale: 1, offsetX: 0, offsetY: 0, width: MAP_WIDTH, height: MAP_HEIGHT });
+    isPortrait: boolean;
+  }>({
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+    width: MAP_WIDTH,
+    height: MAP_HEIGHT,
+    isPortrait: false,
+  });
+
+  // External one-tap "Select All" trigger from mobile/desktop HUD
+  useEffect(() => {
+    if (selectAllTrigger <= 0 || !interactiveRef.current) return;
+    const owned = stateRef.current.territories
+      .filter((t) => t.owner === playerFactionRef.current && t.troops > 1)
+      .map((t) => t.id);
+    interactionRef.current.selectedSources = owned;
+    if (owned.length > 0) soundEngine.playSelect();
+  }, [selectAllTrigger, stateRef]);
 
   // Keyboard shortcuts: 'A' selects all owned territories, 'Escape' clears selection
   useEffect(() => {
@@ -231,7 +269,7 @@ export default function GameCanvas({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [stateRef]);
 
-  // Main high-DPI resize + 60fps animation render loop
+  // High-DPI responsive resize + 60fps tactical map renderer
   useEffect(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
@@ -247,17 +285,22 @@ export default function GameCanvas({
     const updateSize = () => {
       const rect = container.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const cssW = Math.max(300, rect.width);
+      const cssW = Math.max(260, rect.width);
       const cssH = Math.max(220, rect.height);
 
       canvas.width = Math.round(cssW * dpr);
       canvas.height = Math.round(cssH * dpr);
 
-      const scaleX = cssW / MAP_WIDTH;
-      const scaleY = cssH / MAP_HEIGHT;
+      // Automatically rotate to portrait orientation on tall mobile screens
+      const isPortrait = cssH > cssW * 1.12;
+      const logicalW = isPortrait ? MAP_HEIGHT : MAP_WIDTH;
+      const logicalH = isPortrait ? MAP_WIDTH : MAP_HEIGHT;
+
+      const scaleX = cssW / logicalW;
+      const scaleY = cssH / logicalH;
       const scale = Math.min(scaleX, scaleY);
-      const offsetX = (cssW - MAP_WIDTH * scale) * 0.5;
-      const offsetY = (cssH - MAP_HEIGHT * scale) * 0.5;
+      const offsetX = (cssW - logicalW * scale) * 0.5;
+      const offsetY = (cssH - logicalH * scale) * 0.5;
 
       transformRef.current = {
         scale,
@@ -265,6 +308,7 @@ export default function GameCanvas({
         offsetY,
         width: cssW,
         height: cssH,
+        isPortrait,
       };
     };
 
@@ -295,13 +339,13 @@ export default function GameCanvas({
           vy: Math.sin(angle) * speed,
           life: maxLife,
           maxLife,
-          size: 2 + Math.random() * 3.2,
+          size: 2.2 + Math.random() * 3.2,
           color,
         });
       }
     };
 
-    const spawnRipple = (x: number, y: number, color: string, maxRadius = 84) => {
+    const spawnRipple = (x: number, y: number, color: string, maxRadius = 86) => {
       ripplesRef.current.push({
         x,
         y,
@@ -321,7 +365,14 @@ export default function GameCanvas({
       const map = getMapById(state.mapId);
       const geometries = getMapGeometry(map.id);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const { scale, offsetX, offsetY, width, height } = transformRef.current;
+      const { scale, offsetX, offsetY, width, height, isPortrait } =
+        transformRef.current;
+
+      const logicalW = isPortrait ? MAP_HEIGHT : MAP_WIDTH;
+      const logicalH = isPortrait ? MAP_WIDTH : MAP_HEIGHT;
+
+      // Adaptive boost so badges and numbers stay crisp & thumb-friendly on phones
+      const uiBoost = scale < 0.72 ? Math.min(1.32, 0.78 / Math.max(0.45, scale)) : 1;
 
       // Consume queued gameplay events to spawn particles & sound effects
       const queued = eventsQueueRef.current;
@@ -329,13 +380,13 @@ export default function GameCanvas({
         for (const ev of queued) {
           const palette = FACTION_PALETTES[ev.owner];
           if (ev.type === "capture") {
-            spawnParticles(ev.x, ev.y, palette.border, 22, 1.25);
-            spawnRipple(ev.x, ev.y, palette.border, 95);
+            spawnParticles(ev.x, ev.y, palette.border, 24, 1.3);
+            spawnRipple(ev.x, ev.y, palette.border, 98);
             soundEngine.playCapture(ev.owner === playerFactionRef.current);
           } else if (ev.type === "clash") {
-            spawnParticles(ev.x, ev.y, "#fde047", 7, 0.85);
+            spawnParticles(ev.x, ev.y, "#fde047", 8, 0.9);
           } else if (ev.type === "reinforce") {
-            spawnRipple(ev.x, ev.y, palette.unit, 46);
+            spawnRipple(ev.x, ev.y, palette.unit, 48);
           } else if (ev.type === "launch") {
             spawnParticles(ev.x, ev.y, palette.unit, 5, 0.65);
           }
@@ -343,7 +394,7 @@ export default function GameCanvas({
         queued.length = 0;
       }
 
-      // Drop selected sources that are no longer owned by player
+      // Remove sources no longer owned by player
       const inter = interactionRef.current;
       if (inter.selectedSources.length > 0) {
         inter.selectedSources = inter.selectedSources.filter(
@@ -351,58 +402,79 @@ export default function GameCanvas({
         );
       }
 
-      // Reset transform & clear background
+      // Reset transform & paint deep nautical ocean backdrop
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
 
-      // Deep ocean radial canvas backdrop
-      const bgGrad = ctx.createRadialGradient(
+      const oceanGrad = ctx.createRadialGradient(
         width * 0.5,
-        height * 0.48,
-        20,
+        height * 0.45,
+        24,
         width * 0.5,
         height * 0.5,
-        Math.max(width, height) * 0.72
+        Math.max(width, height) * 0.75
       );
-      bgGrad.addColorStop(0, "#0d1b33");
-      bgGrad.addColorStop(0.6, "#081122");
-      bgGrad.addColorStop(1, "#050a14");
-      ctx.fillStyle = bgGrad;
+      oceanGrad.addColorStop(0, "#0f2744");
+      oceanGrad.addColorStop(0.55, "#09182e");
+      oceanGrad.addColorStop(1, "#050d1a");
+      ctx.fillStyle = oceanGrad;
       ctx.fillRect(0, 0, width, height);
 
-      // Switch to logical map coordinates (1000 x 620)
+      // Switch to projected map display coordinates
       ctx.translate(offsetX, offsetY);
       ctx.scale(scale, scale);
 
-      // Subtle tactical grid & radar rings in water
+      // Subtle nautical latitude/longitude grid
       ctx.save();
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.055)";
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.05)";
       ctx.lineWidth = 1;
-      for (let gx = 50; gx < MAP_WIDTH; gx += 50) {
+      for (let gx = 60; gx < logicalW; gx += 60) {
         ctx.beginPath();
         ctx.moveTo(gx, 0);
-        ctx.lineTo(gx, MAP_HEIGHT);
+        ctx.lineTo(gx, logicalH);
         ctx.stroke();
       }
-      for (let gy = 50; gy < MAP_HEIGHT; gy += 50) {
+      for (let gy = 60; gy < logicalH; gy += 60) {
         ctx.beginPath();
         ctx.moveTo(0, gy);
-        ctx.lineTo(MAP_WIDTH, gy);
+        ctx.lineTo(logicalW, gy);
         ctx.stroke();
       }
       ctx.restore();
 
-      // Subtle sea-lane connectors between nearby provinces for strategic readability
+      // Pre-project territory polygons & centers for this frame
+      const projected = geometries.map((geo) => ({
+        geo,
+        center: projectPoint({ x: geo.x, y: geo.y }, isPortrait),
+        poly: projectPolygon(geo.polygon, isPortrait),
+      }));
+
+      // Pass 1: Coastal shallow-water turquoise shelf glow around all landmasses
       ctx.save();
-      ctx.setLineDash([4, 8]);
-      ctx.lineWidth = 1.25;
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
-      for (let i = 0; i < geometries.length; i++) {
-        for (let j = i + 1; j < geometries.length; j++) {
-          const a = geometries[i];
-          const b = geometries[j];
+      for (const item of projected) {
+        traceRoundedPolygon(ctx, item.poly, 10);
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
+        ctx.lineWidth = 20;
+        ctx.lineJoin = "round";
+        ctx.stroke();
+
+        ctx.strokeStyle = "rgba(125, 211, 252, 0.16)";
+        ctx.lineWidth = 8;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Pass 2: Strategic sea-lanes / road connectors between nearby provinces
+      ctx.save();
+      ctx.setLineDash([5, 8]);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.18)";
+      for (let i = 0; i < projected.length; i++) {
+        for (let j = i + 1; j < projected.length; j++) {
+          const a = projected[i].center;
+          const b = projected[j].center;
           const d = Math.hypot(a.x - b.x, a.y - b.y);
-          if (d < 235) {
+          if (d < 240) {
             ctx.beginPath();
             ctx.moveTo(a.x, a.y);
             ctx.lineTo(b.x, b.y);
@@ -414,9 +486,9 @@ export default function GameCanvas({
 
       const pulse = 0.5 + 0.5 * Math.sin(now * 0.0065);
 
-      // Render each territory polygon (extruded landmass + inner gradient + border + badge)
-      for (let i = 0; i < geometries.length; i++) {
-        const geo: TerritoryGeometry = geometries[i];
+      // Pass 3: Render each realistic 3D province polygon with elevation contours & badges
+      for (let i = 0; i < projected.length; i++) {
+        const { geo, center, poly } = projected[i];
         const tState = state.territories[i];
         if (!tState) continue;
 
@@ -431,162 +503,205 @@ export default function GameCanvas({
             inter.selectedSources[0] === geo.id
           );
 
-        // 1. Extruded dark coastline shadow beneath polygon
+        // 3a. Layered 3D coastal cliff extrusion shadow
         ctx.save();
-        ctx.translate(0, 6);
-        traceRoundedPolygon(ctx, geo.polygon, 12);
-        ctx.fillStyle = "rgba(2, 6, 23, 0.72)";
+        ctx.translate(0, 8);
+        traceRoundedPolygon(ctx, poly, 10);
+        ctx.fillStyle = "rgba(2, 6, 23, 0.82)";
         ctx.fill();
         ctx.restore();
 
-        // 2. Main territory fill with radial lighting
         ctx.save();
-        traceRoundedPolygon(ctx, geo.polygon, 12);
+        ctx.translate(0, 4);
+        traceRoundedPolygon(ctx, poly, 10);
+        ctx.fillStyle = palette.fillDark;
+        ctx.fill();
+        ctx.restore();
+
+        // 3b. Main landmass terrain fill with radial lighting
+        ctx.save();
+        traceRoundedPolygon(ctx, poly, 10);
         const grad = ctx.createRadialGradient(
-          geo.x - 16,
-          geo.y - 18,
-          6,
-          geo.x,
-          geo.y,
-          geo.radius * 1.15
+          center.x - 18,
+          center.y - 22,
+          8,
+          center.x,
+          center.y,
+          geo.radius * 1.18
         );
-        grad.addColorStop(0, palette.fill);
+        grad.addColorStop(0, palette.fillLight);
+        grad.addColorStop(0.55, palette.fill);
         grad.addColorStop(1, palette.fillDark);
         ctx.fillStyle = grad;
         ctx.fill();
 
-        // Subtle inner rim highlight
-        ctx.lineWidth = isSelected ? 3.5 : isTargetHover ? 3.2 : 2;
+        // Clipped topographic elevation contour lines inside territory
+        ctx.save();
+        ctx.clip();
+
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.085)";
+        ctx.lineWidth = 1.25;
+        for (let ring = 1; ring <= 2; ring++) {
+          ctx.beginPath();
+          ctx.ellipse(
+            center.x - 4 * ring,
+            center.y - 3 * ring,
+            geo.radius * (0.38 + ring * 0.22),
+            geo.radius * (0.3 + ring * 0.2),
+            (geo.id % 5) * 0.4,
+            0,
+            Math.PI * 2
+          );
+          ctx.stroke();
+        }
+
+        // Subtle overhead terrain lighting gradient
+        const sheen = ctx.createLinearGradient(
+          center.x,
+          center.y - geo.radius,
+          center.x,
+          center.y + geo.radius
+        );
+        sheen.addColorStop(0, "rgba(255, 255, 255, 0.18)");
+        sheen.addColorStop(0.45, "rgba(255, 255, 255, 0.0)");
+        sheen.addColorStop(1, "rgba(0, 0, 0, 0.2)");
+        ctx.fillStyle = sheen;
+        ctx.fillRect(
+          center.x - geo.radius - 10,
+          center.y - geo.radius - 10,
+          (geo.radius + 10) * 2,
+          (geo.radius + 10) * 2
+        );
+        ctx.restore();
+
+        // Re-trace the province outline before stroking its geopolitical border
+        traceRoundedPolygon(ctx, poly, 10);
+        ctx.lineWidth = isSelected ? 4 : isTargetHover ? 3.5 : 2.2;
         if (isSelected) {
           ctx.shadowColor = palette.border;
-          ctx.shadowBlur = 16 + pulse * 8;
+          ctx.shadowBlur = 18 + pulse * 8;
           ctx.strokeStyle = "#ffffff";
         } else if (isTargetHover) {
           const isFriendlyTarget = tState.owner === playerFactionRef.current;
           const ringColor = isFriendlyTarget ? "#34d399" : "#fb7185";
           ctx.shadowColor = ringColor;
-          ctx.shadowBlur = 16;
+          ctx.shadowBlur = 18;
           ctx.strokeStyle = ringColor;
         } else {
           ctx.strokeStyle = palette.border;
         }
         ctx.stroke();
-
-        // Subtle gloss overlay on upper polygon edge
-        ctx.clip();
-        const gloss = ctx.createLinearGradient(
-          geo.x,
-          geo.y - geo.radius,
-          geo.x,
-          geo.y + geo.radius
-        );
-        gloss.addColorStop(0, "rgba(255, 255, 255, 0.16)");
-        gloss.addColorStop(0.45, "rgba(255, 255, 255, 0.02)");
-        gloss.addColorStop(1, "rgba(0, 0, 0, 0.16)");
-        ctx.fillStyle = gloss;
-        ctx.fillRect(
-          geo.x - geo.radius,
-          geo.y - geo.radius,
-          geo.radius * 2,
-          geo.radius * 2
-        );
         ctx.restore();
 
-        // 3. Central tactical hub circle + capacity progress arc
-        const hubR = geo.kind === "capital" ? 28 : geo.kind === "fortress" ? 25 : 23;
+        // 3c. Upright tactical hub medallion + capacity arc + troop counter
+        const baseHubR =
+          geo.kind === "capital" ? 28 : geo.kind === "fortress" ? 25 : 23;
+        const hubR = baseHubR * uiBoost;
         const fillRatio = Math.min(1, tState.troops / geo.maxTroops);
 
         ctx.save();
-        // Dark medallion base
         ctx.beginPath();
-        ctx.arc(geo.x, geo.y, hubR, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(6, 11, 22, 0.86)";
+        ctx.arc(center.x, center.y, hubR, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(6, 11, 22, 0.88)";
         ctx.fill();
 
-        // Capacity track
+        // Capacity background track
         ctx.beginPath();
-        ctx.arc(geo.x, geo.y, hubR + 2.5, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
-        ctx.lineWidth = 3;
+        ctx.arc(center.x, center.y, hubR + 2.6, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+        ctx.lineWidth = 3.2;
         ctx.stroke();
 
-        // Capacity progress arc
+        // Capacity fill arc
         if (tState.owner !== "neutral") {
           ctx.beginPath();
           ctx.arc(
-            geo.x,
-            geo.y,
-            hubR + 2.5,
+            center.x,
+            center.y,
+            hubR + 2.6,
             -Math.PI / 2,
             -Math.PI / 2 + Math.PI * 2 * fillRatio
           );
           ctx.strokeStyle =
             tState.troops >= geo.maxTroops ? "#fde047" : palette.border;
-          ctx.lineWidth = 3.2;
+          ctx.lineWidth = 3.4;
           ctx.lineCap = "round";
           ctx.stroke();
         }
 
-        // Territory kind emblem above center
+        // Upright crown / fortress landmark icon above medallion
         if (geo.kind === "capital") {
-          drawCrownIcon(ctx, geo.x, geo.y - hubR - 11, "#fbbf24");
+          drawCrownIcon(
+            ctx,
+            center.x,
+            center.y - hubR - 11 * uiBoost,
+            "#fbbf24",
+            uiBoost
+          );
         } else if (geo.kind === "fortress") {
-          drawFortressIcon(ctx, geo.x, geo.y - hubR - 10, "#cbd5e1");
+          drawFortressIcon(
+            ctx,
+            center.x,
+            center.y - hubR - 10 * uiBoost,
+            "#e2e8f0",
+            uiBoost
+          );
         }
 
-        // Crisp troop count text
+        // Bold Vazirmatn Persian troop count
+        const fontSize = Math.round((geo.kind === "capital" ? 22 : 19) * uiBoost);
         ctx.fillStyle = palette.text;
-        ctx.font = `800 ${geo.kind === "capital" ? 21 : 18}px ${resolvedFontFamily}`;
+        ctx.font = `800 ${fontSize}px ${resolvedFontFamily}`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(toPersianNum(tState.troops), geo.x, geo.y + 1);
+        ctx.fillText(toPersianNum(tState.troops), center.x, center.y + 1);
         ctx.restore();
 
-        // Pulsing selection halo ring for chosen sources
+        // Pulsing selection halo around chosen sources
         if (isSelected) {
           ctx.save();
           ctx.beginPath();
-          ctx.arc(geo.x, geo.y, hubR + 9 + pulse * 4, 0, Math.PI * 2);
-          ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
-          ctx.lineWidth = 2.2;
-          ctx.setLineDash([6, 5]);
+          ctx.arc(center.x, center.y, hubR + 9 + pulse * 4, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+          ctx.lineWidth = 2.6;
+          ctx.setLineDash([7, 5]);
           ctx.stroke();
           ctx.restore();
         }
       }
 
-      // Render active marching troop packets
+      // Pass 4: Active marching troop packets with directional chevron formations
       for (const packet of state.marches) {
         if (packet.delayTicks > 0 || packet.troops <= 0) continue;
-        const fromGeo = geometries[packet.fromId];
-        const toGeo = geometries[packet.toId];
-        if (!fromGeo || !toGeo) continue;
+        const fromItem = projected[packet.fromId];
+        const toItem = projected[packet.toId];
+        if (!fromItem || !toItem) continue;
 
         const p = Math.max(0, Math.min(1, packet.progress));
-        const dx = toGeo.x - fromGeo.x;
-        const dy = toGeo.y - fromGeo.y;
+        const dx = toItem.center.x - fromItem.center.x;
+        const dy = toItem.center.y - fromItem.center.y;
         const angle = Math.atan2(dy, dx);
-        const cx = fromGeo.x + dx * p;
-        const cy = fromGeo.y + dy * p;
+        const cx = fromItem.center.x + dx * p;
+        const cy = fromItem.center.y + dy * p;
         const palette = FACTION_PALETTES[packet.owner];
 
-        // Faint motion trail behind wave
-        const trailP = Math.max(0, p - 0.09);
-        const tx = fromGeo.x + dx * trailP;
-        const ty = fromGeo.y + dy * trailP;
+        // Luminous motion wake trail
+        const trailP = Math.max(0, p - 0.1);
+        const tx = fromItem.center.x + dx * trailP;
+        const ty = fromItem.center.y + dy * trailP;
         ctx.save();
         const trailGrad = ctx.createLinearGradient(tx, ty, cx, cy);
         trailGrad.addColorStop(0, "rgba(255,255,255,0)");
         trailGrad.addColorStop(1, palette.glow);
         ctx.strokeStyle = trailGrad;
-        ctx.lineWidth = Math.min(10, 4 + packet.troops * 0.45);
+        ctx.lineWidth = Math.min(11, 4.5 + packet.troops * 0.45);
         ctx.lineCap = "round";
         ctx.beginPath();
         ctx.moveTo(tx, ty);
         ctx.lineTo(cx, cy);
         ctx.stroke();
 
-        // Render compact squad of marching soldier dots in V-formation
+        // Directional chevron soldier formation
         const unitVisuals = Math.min(7, Math.max(2, Math.ceil(packet.troops / 2)));
         ctx.translate(cx, cy);
         ctx.rotate(angle);
@@ -594,38 +709,43 @@ export default function GameCanvas({
         for (let u = 0; u < unitVisuals; u++) {
           const row = Math.floor(u / 2);
           const side = u === 0 ? 0 : u % 2 === 1 ? -1 : 1;
-          const ox = -row * 5.2;
-          const oy = side * (row * 3.8 + 2.2);
+          const ox = -row * 6;
+          const oy = side * (row * 4.4 + 2.4);
 
           ctx.beginPath();
-          ctx.arc(ox, oy, 3.6, 0, Math.PI * 2);
-          ctx.fillStyle = palette.fill;
+          ctx.moveTo(ox + 5.5, oy);
+          ctx.lineTo(ox - 3.5, oy - 3.6);
+          ctx.lineTo(ox - 1.5, oy);
+          ctx.lineTo(ox - 3.5, oy + 3.6);
+          ctx.closePath();
+          ctx.fillStyle = palette.fillLight;
           ctx.fill();
-          ctx.lineWidth = 1.4;
+          ctx.lineWidth = 1.2;
           ctx.strokeStyle = "#ffffff";
           ctx.stroke();
         }
         ctx.restore();
 
-        // Crisp troop badge on packet
+        // Upright troop count pill above wave
+        const badgeR = 11.5 * uiBoost;
         ctx.save();
         ctx.beginPath();
-        ctx.arc(cx, cy - 14, 11, 0, Math.PI * 2);
+        ctx.arc(cx, cy - 15 * uiBoost, badgeR, 0, Math.PI * 2);
         ctx.fillStyle = palette.badgeBg;
         ctx.fill();
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.8;
         ctx.strokeStyle = palette.border;
         ctx.stroke();
 
         ctx.fillStyle = "#ffffff";
-        ctx.font = `800 12px ${resolvedFontFamily}`;
+        ctx.font = `800 ${Math.round(12 * uiBoost)}px ${resolvedFontFamily}`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(toPersianNum(packet.troops), cx, cy - 13.5);
+        ctx.fillText(toPersianNum(packet.troops), cx, cy - 14.5 * uiBoost);
         ctx.restore();
       }
 
-      // Render ripples (captures / reinforcements)
+      // Pass 5: Capture & reinforcement ripples
       for (let i = ripplesRef.current.length - 1; i >= 0; i--) {
         const rip = ripplesRef.current[i];
         rip.life -= dt;
@@ -635,9 +755,10 @@ export default function GameCanvas({
         }
         const progress = 1 - rip.life / rip.maxLife;
         const r = rip.radius + (rip.maxRadius - rip.radius) * progress;
+        const rp = projectPoint({ x: rip.x, y: rip.y }, isPortrait);
         ctx.save();
         ctx.beginPath();
-        ctx.arc(rip.x, rip.y, r, 0, Math.PI * 2);
+        ctx.arc(rp.x, rp.y, r, 0, Math.PI * 2);
         ctx.strokeStyle = rip.color;
         ctx.globalAlpha = (1 - progress) * 0.85;
         ctx.lineWidth = 3.5 * (1 - progress) + 1;
@@ -645,7 +766,7 @@ export default function GameCanvas({
         ctx.restore();
       }
 
-      // Render particles
+      // Pass 6: Combat & capture spark particles
       for (let i = particlesRef.current.length - 1; i >= 0; i--) {
         const pt = particlesRef.current[i];
         pt.life -= dt;
@@ -657,33 +778,34 @@ export default function GameCanvas({
         pt.y += pt.vy * dt;
         pt.vx *= 0.94;
         pt.vy *= 0.94;
+        const pp = projectPoint({ x: pt.x, y: pt.y }, isPortrait);
         ctx.save();
         ctx.globalAlpha = pt.life / pt.maxLife;
         ctx.fillStyle = pt.color;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+        ctx.arc(pp.x, pp.y, pt.size, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
-      // Render live targeting arrows while dragging or hovering with sources selected
+      // Pass 7: Live targeting arrows & troop dispatch preview badge
       if (interactiveRef.current && inter.selectedSources.length > 0) {
-        const snappedTarget =
-          inter.hoveredId !== null ? geometries[inter.hoveredId] : null;
+        const snappedItem =
+          inter.hoveredId !== null ? projected[inter.hoveredId] : null;
         const endPoint =
-          inter.isDragging && !snappedTarget
-            ? inter.pointerMapPos
-            : snappedTarget
-              ? { x: snappedTarget.x, y: snappedTarget.y }
+          inter.isDragging && !snappedItem
+            ? projectPoint(inter.pointerMapPos, isPortrait)
+            : snappedItem
+              ? snappedItem.center
               : null;
 
         if (endPoint) {
           const isFriendlyTarget =
-            snappedTarget !== null &&
-            state.territories[snappedTarget.id]?.owner ===
+            snappedItem !== null &&
+            state.territories[snappedItem.geo.id]?.owner ===
               playerFactionRef.current;
           const arrowColor =
-            snappedTarget === null
+            snappedItem === null
               ? "#38bdf8"
               : isFriendlyTarget
                 ? "#34d399"
@@ -695,36 +817,36 @@ export default function GameCanvas({
           let previewTroops = 0;
 
           for (const srcId of inter.selectedSources) {
-            if (snappedTarget && srcId === snappedTarget.id) continue;
-            const srcGeo = geometries[srcId];
+            if (snappedItem && srcId === snappedItem.geo.id) continue;
+            const srcItem = projected[srcId];
             const srcState = state.territories[srcId];
-            if (!srcGeo || !srcState) continue;
+            if (!srcItem || !srcState) continue;
 
             const avail = Math.max(0, srcState.troops - 1);
             if (avail > 0) {
               previewTroops += Math.max(1, Math.floor(avail * effectiveRatio));
             }
 
-            const dx = endPoint.x - srcGeo.x;
-            const dy = endPoint.y - srcGeo.y;
+            const dx = endPoint.x - srcItem.center.x;
+            const dy = endPoint.y - srcItem.center.y;
             const dist = Math.hypot(dx, dy);
             if (dist < 18) continue;
 
             const ux = dx / dist;
             const uy = dy / dist;
-            const startX = srcGeo.x + ux * 26;
-            const startY = srcGeo.y + uy * 26;
-            const stopX = endPoint.x - ux * (snappedTarget ? 28 : 8);
-            const stopY = endPoint.y - uy * (snappedTarget ? 28 : 8);
+            const startX = srcItem.center.x + ux * (28 * uiBoost);
+            const startY = srcItem.center.y + uy * (28 * uiBoost);
+            const stopX = endPoint.x - ux * (snappedItem ? 30 * uiBoost : 8);
+            const stopY = endPoint.y - uy * (snappedItem ? 30 * uiBoost : 8);
 
             ctx.save();
             ctx.strokeStyle = arrowColor;
-            ctx.lineWidth = 4;
+            ctx.lineWidth = 4.5;
             ctx.lineCap = "round";
-            ctx.setLineDash([10, 8]);
-            ctx.lineDashOffset = -(now * 0.06);
+            ctx.setLineDash([11, 8]);
+            ctx.lineDashOffset = -(now * 0.065);
             ctx.shadowColor = arrowColor;
-            ctx.shadowBlur = 10;
+            ctx.shadowBlur = 12;
 
             ctx.beginPath();
             ctx.moveTo(startX, startY);
@@ -732,7 +854,7 @@ export default function GameCanvas({
             ctx.stroke();
 
             // Arrowhead tip
-            const headLen = 13;
+            const headLen = 14 * uiBoost;
             const angle = Math.atan2(dy, dx);
             ctx.setLineDash([]);
             ctx.fillStyle = arrowColor;
@@ -751,24 +873,25 @@ export default function GameCanvas({
             ctx.restore();
           }
 
-          // Floating dispatch preview badge near target
           if (previewTroops > 0) {
             const bx = endPoint.x;
-            const by = endPoint.y - 42;
+            const by = Math.max(24, endPoint.y - 46 * uiBoost);
+            const pw = 66 * uiBoost;
+            const ph = 28 * uiBoost;
             ctx.save();
-            ctx.fillStyle = "rgba(6, 11, 22, 0.92)";
+            ctx.fillStyle = "rgba(6, 11, 22, 0.94)";
             ctx.strokeStyle = arrowColor;
-            ctx.lineWidth = 2;
+            ctx.lineWidth = 2.2;
             ctx.beginPath();
-            ctx.roundRect(bx - 30, by - 13, 60, 26, 13);
+            ctx.roundRect(bx - pw / 2, by - ph / 2, pw, ph, ph / 2);
             ctx.fill();
             ctx.stroke();
 
             ctx.fillStyle = "#ffffff";
-            ctx.font = `800 14px ${resolvedFontFamily}`;
+            ctx.font = `800 ${Math.round(14 * uiBoost)}px ${resolvedFontFamily}`;
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
-            const prefix = snappedTarget && isFriendlyTarget ? "+" : "⚔ ";
+            const prefix = snappedItem && isFriendlyTarget ? "+" : "⚔ ";
             ctx.fillText(`${prefix}${toPersianNum(previewTroops)}`, bx, by + 1);
             ctx.restore();
           }
@@ -785,16 +908,18 @@ export default function GameCanvas({
     };
   }, [stateRef, eventsQueueRef]);
 
-  // Convert client pointer event to logical map coordinates (1000 x 620)
+  // Exact inverse projection from screen pointer coordinates back to logical 1000 x 620 map space
   const clientToMap = (clientX: number, clientY: number): Point => {
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
-    const { scale, offsetX, offsetY } = transformRef.current;
-    return {
-      x: (clientX - rect.left - offsetX) / scale,
-      y: (clientY - rect.top - offsetY) / scale,
-    };
+    const { scale, offsetX, offsetY, isPortrait } = transformRef.current;
+    const dx = (clientX - rect.left - offsetX) / scale;
+    const dy = (clientY - rect.top - offsetY) / scale;
+    if (!isPortrait) {
+      return { x: dx, y: dy };
+    }
+    return { x: MAP_WIDTH - dy, y: dx };
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -813,7 +938,7 @@ export default function GameCanvas({
     const pt = clientToMap(e.clientX, e.clientY);
     const state = stateRef.current;
     const geometries = getMapGeometry(state.mapId);
-    const hit = findTerritoryAtPoint(geometries, pt);
+    const hit: TerritoryGeometry | null = findTerritoryAtPoint(geometries, pt);
     const inter = interactionRef.current;
     const myFaction = playerFactionRef.current;
 
@@ -826,8 +951,8 @@ export default function GameCanvas({
     const now = performance.now();
 
     if (hit && state.territories[hit.id]?.owner === myFaction) {
-      // Double-tap on a friendly territory selects all friendly territories for rapid rally
-      if (inter.lastTapId === hit.id && now - inter.lastTapTime < 320) {
+      // Double-tap on a friendly territory selects all owned territories
+      if (inter.lastTapId === hit.id && now - inter.lastTapTime < 330) {
         const allOwned = state.territories
           .filter((t) => t.owner === myFaction && t.troops > 1)
           .map((t) => t.id);
@@ -835,8 +960,6 @@ export default function GameCanvas({
         inter.lastTapId = null;
         soundEngine.playSelect();
       } else {
-        // If user already had another friendly territory selected and tapped a different friendly territory,
-        // start a drag from this one while supporting click-to-reinforce on pointerUp
         const hadExisting =
           inter.selectedSources.length > 0 &&
           !inter.selectedSources.includes(hit.id);
@@ -853,7 +976,6 @@ export default function GameCanvas({
       inter.pointerId = e.pointerId;
       inter.dragStartedOnSource = true;
     } else if (hit && inter.selectedSources.length > 0) {
-      // Click-to-attack from already selected source(s)
       const ratio = inter.shiftOrRightClick ? 0.5 : sendRatioRef.current;
       onDispatchRef.current([...inter.selectedSources], hit.id, ratio);
       soundEngine.playLaunch();
@@ -887,7 +1009,7 @@ export default function GameCanvas({
       inter.hasMovedSignificantly = true;
     }
 
-    // Chain multi-select: sweeping across additional friendly states adds them to the attack wave
+    // Chain multi-select while dragging across additional owned provinces
     if (
       hit &&
       inter.hasMovedSignificantly &&
@@ -916,10 +1038,8 @@ export default function GameCanvas({
         soundEngine.playLaunch();
         inter.selectedSources = [];
       } else if (inter.hasMovedSignificantly) {
-        // Released back onto the sole starting territory after dragging away
         inter.selectedSources = [];
       }
-      // If user only clicked without dragging, keep source selected for click-to-attack
     } else if (inter.hasMovedSignificantly) {
       inter.selectedSources = [];
     }
@@ -932,7 +1052,7 @@ export default function GameCanvas({
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full select-none overflow-hidden rounded-2xl border border-slate-700/60 bg-[#050a14] shadow-2xl"
+      className="relative w-full h-full select-none overflow-hidden rounded-2xl border border-sky-400/20 bg-[#050d1a] shadow-[0_0_45px_rgba(2,132,199,0.16)]"
     >
       <canvas
         ref={canvasRef}

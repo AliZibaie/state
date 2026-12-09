@@ -57,26 +57,26 @@ const DIFFICULTIES: {
   {
     id: "easy",
     label: "آسان",
-    desc: "مناسب گرم‌کردن و تمرین",
-    accent: "border-emerald-500/60 bg-emerald-500/15 text-emerald-300",
+    desc: "مناسب شروع و تمرین",
+    accent: "border-emerald-400/70 bg-emerald-500/20 text-emerald-200",
   },
   {
     id: "medium",
     label: "متوسط",
-    desc: "توسعه متعادل و دفاع هوشمند",
-    accent: "border-sky-500/60 bg-sky-500/15 text-sky-300",
+    desc: "دفاع و گسترش متعادل",
+    accent: "border-sky-400/70 bg-sky-500/20 text-sky-200",
   },
   {
     id: "hard",
     label: "سخت",
-    desc: "تهاجمی با حملات هماهنگ",
-    accent: "border-amber-500/60 bg-amber-500/15 text-amber-300",
+    desc: "حملات هماهنگ و سریع",
+    accent: "border-amber-400/70 bg-amber-500/20 text-amber-200",
   },
   {
     id: "master",
     label: "استاد",
-    desc: "سرعت واکنش فوق‌العاده بالا",
-    accent: "border-rose-500/60 bg-rose-500/15 text-rose-300",
+    desc: "هوش تاکتیکی بی‌رحم",
+    accent: "border-rose-400/70 bg-rose-500/20 text-rose-200",
   },
 ];
 
@@ -121,8 +121,7 @@ export default function MainMenu({
 
   const handleGeneratePassword = () => {
     onClearError();
-    const generated = generateRoomPassword();
-    setPassword(generated);
+    setPassword(generateRoomPassword());
   };
 
   const handleCopyPassword = async () => {
@@ -154,20 +153,20 @@ export default function MainMenu({
   };
 
   return (
-    <div className="min-h-screen tactical-bg px-4 py-6 sm:px-6 lg:px-8 flex flex-col items-center justify-center">
-      <div className="w-full max-w-5xl space-y-6">
-        {/* Top brand header */}
-        <header className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="relative flex h-13 w-13 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-700 shadow-[0_0_30px_rgba(14,165,233,0.45)] border border-sky-300/30">
-              <Swords className="h-7 w-7 text-white" />
+    <div className="min-h-[100dvh] tactical-bg px-3.5 py-5 sm:px-6 sm:py-7 lg:px-8 flex flex-col items-center justify-center">
+      <div className="w-full max-w-5xl space-y-4 sm:space-y-6">
+        {/* Hero Header */}
+        <header className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="relative flex h-11 w-11 sm:h-13 sm:w-13 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 via-blue-600 to-indigo-700 shadow-[0_0_32px_rgba(14,165,233,0.5)] border border-sky-300/40 shrink-0">
+              <Swords className="h-6 w-6 sm:h-7 sm:w-7 text-white" />
             </div>
             <div>
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+              <h1 className="text-xl sm:text-3xl font-black tracking-tight bg-gradient-to-l from-white via-sky-100 to-sky-300 bg-clip-text text-transparent">
                 نبرد ایالت‌ها
               </h1>
-              <p className="text-xs sm:text-sm text-slate-400">
-                استراتژی سریع تسخیر سرزمین‌ها — دونفره با رمز اتاق یا نبرد با ربات
+              <p className="text-[11px] sm:text-sm text-slate-400">
+                تسخیر سریع سرزمین‌ها — دونفره با رمز یا نبرد با ربات
               </p>
             </div>
           </div>
@@ -175,37 +174,37 @@ export default function MainMenu({
           <button
             type="button"
             onClick={onToggleMute}
-            className="flex items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/75 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-slate-500 hover:bg-slate-800 transition cursor-pointer"
+            className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-2 text-xs font-bold text-slate-200 hover:border-slate-500 hover:bg-slate-800 transition cursor-pointer shrink-0"
           >
             {muted ? (
               <>
                 <VolumeX className="h-4 w-4 text-rose-400" />
-                <span>صدا قطع</span>
+                <span className="hidden xs:inline sm:inline">صدا قطع</span>
               </>
             ) : (
               <>
                 <Volume2 className="h-4 w-4 text-sky-400" />
-                <span>صدا فعال</span>
+                <span className="hidden xs:inline sm:inline">صدا فعال</span>
               </>
             )}
           </button>
         </header>
 
-        {/* Primary mode switcher */}
-        <div className="grid grid-cols-2 gap-3 p-1.5 rounded-2xl glass-panel">
+        {/* Mode Switcher */}
+        <div className="grid grid-cols-2 gap-2.5 p-1.5 rounded-2xl glass-panel">
           <button
             type="button"
             onClick={() => {
               setActiveTab("bot");
               onClearError();
             }}
-            className={`flex items-center justify-center gap-2.5 rounded-xl py-3.5 px-4 text-sm sm:text-base font-bold transition-all cursor-pointer ${
+            className={`flex items-center justify-center gap-2 rounded-xl py-3 px-3 text-xs sm:text-base font-extrabold transition-all cursor-pointer ${
               activeTab === "bot"
-                ? "bg-gradient-to-l from-sky-500 to-blue-600 text-white shadow-[0_6px_24px_rgba(14,165,233,0.35)]"
+                ? "bg-gradient-to-l from-sky-500 to-blue-600 text-white shadow-[0_6px_24px_rgba(14,165,233,0.4)]"
                 : "text-slate-300 hover:text-white hover:bg-slate-800/60"
             }`}
           >
-            <Bot className="h-5 w-5" />
+            <Bot className="h-4 w-4 sm:h-5 sm:w-5" />
             <span>نبرد با ربات هوشمند</span>
           </button>
 
@@ -215,25 +214,37 @@ export default function MainMenu({
               setActiveTab("online");
               onClearError();
             }}
-            className={`flex items-center justify-center gap-2.5 rounded-xl py-3.5 px-4 text-sm sm:text-base font-bold transition-all cursor-pointer ${
+            className={`flex items-center justify-center gap-2 rounded-xl py-3 px-3 text-xs sm:text-base font-extrabold transition-all cursor-pointer ${
               activeTab === "online"
-                ? "bg-gradient-to-l from-rose-500 to-pink-600 text-white shadow-[0_6px_24px_rgba(244,63,94,0.35)]"
+                ? "bg-gradient-to-l from-rose-500 to-pink-600 text-white shadow-[0_6px_24px_rgba(244,63,94,0.4)]"
                 : "text-slate-300 hover:text-white hover:bg-slate-800/60"
             }`}
           >
-            <Users className="h-5 w-5" />
+            <Users className="h-4 w-4 sm:h-5 sm:w-5" />
             <span>دونفره آنلاین (با رمز)</span>
           </button>
         </div>
 
-        {/* Main Panel Content */}
+        {/* Mode Panel */}
         {activeTab === "bot" ? (
-          <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-6">
-            {/* Settings row: Format + Difficulty + Speed */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="glass-panel rounded-3xl p-4 sm:p-6 space-y-5">
+            {/* Primary Start CTA at top on mobile for zero-scroll quick play */}
+            <div className="sm:hidden">
+              <button
+                type="button"
+                onClick={onStartBotMatch}
+                className="w-full flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-sky-500 via-blue-500 to-indigo-600 px-6 py-3.5 text-base font-black text-white shadow-[0_8px_28px_rgba(14,165,233,0.45)] active:scale-[0.98] transition"
+              >
+                <Play className="h-5 w-5 fill-current" />
+                <span>شروع نبرد ({selectedMap.nameFa})</span>
+              </button>
+            </div>
+
+            {/* Settings grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               {/* AI Difficulty */}
-              <div className="lg:col-span-6 space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-300">
+              <div className="lg:col-span-6 space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300">
                   <Sparkles className="h-4 w-4 text-sky-400" />
                   <span>سطح هوش مصنوعی ربات</span>
                 </div>
@@ -251,7 +262,9 @@ export default function MainMenu({
                             : "border-slate-700/70 bg-slate-900/50 text-slate-300 hover:border-slate-500"
                         }`}
                       >
-                        <div className="text-sm font-extrabold">{d.label}</div>
+                        <div className="text-xs sm:text-sm font-extrabold">
+                          {d.label}
+                        </div>
                         <div className="mt-0.5 text-[10px] opacity-80 line-clamp-1">
                           {d.desc}
                         </div>
@@ -262,8 +275,8 @@ export default function MainMenu({
               </div>
 
               {/* Battle format */}
-              <div className="lg:col-span-3 space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-300">
+              <div className="lg:col-span-3 space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300">
                   <Shield className="h-4 w-4 text-emerald-400" />
                   <span>نوع نبرد</span>
                 </div>
@@ -271,7 +284,7 @@ export default function MainMenu({
                   <button
                     type="button"
                     onClick={() => onSelectBotFormat("bot-1v1")}
-                    className={`rounded-xl border py-3 px-2 text-xs font-bold transition cursor-pointer ${
+                    className={`rounded-xl border py-2.5 px-2 text-xs font-bold transition cursor-pointer ${
                       botFormat === "bot-1v1"
                         ? "border-sky-400 bg-sky-500/20 text-sky-200"
                         : "border-slate-700/70 bg-slate-900/50 text-slate-400 hover:text-slate-200"
@@ -282,7 +295,7 @@ export default function MainMenu({
                   <button
                     type="button"
                     onClick={() => onSelectBotFormat("bot-ffa")}
-                    className={`rounded-xl border py-3 px-2 text-xs font-bold transition cursor-pointer ${
+                    className={`rounded-xl border py-2.5 px-2 text-xs font-bold transition cursor-pointer ${
                       botFormat === "bot-ffa"
                         ? "border-emerald-400 bg-emerald-500/20 text-emerald-200"
                         : "border-slate-700/70 bg-slate-900/50 text-slate-400 hover:text-slate-200"
@@ -299,8 +312,8 @@ export default function MainMenu({
               </div>
 
               {/* Game speed */}
-              <div className="lg:col-span-3 space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-300">
+              <div className="lg:col-span-3 space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300">
                   <Gauge className="h-4 w-4 text-amber-400" />
                   <span>سرعت بازی</span>
                 </div>
@@ -310,7 +323,7 @@ export default function MainMenu({
                       key={s.id}
                       type="button"
                       onClick={() => onSelectSpeed(s.id)}
-                      className={`rounded-xl border py-3 px-1.5 text-xs font-bold transition cursor-pointer ${
+                      className={`rounded-xl border py-2.5 px-1.5 text-xs font-bold transition cursor-pointer ${
                         gameSpeed === s.id
                           ? "border-amber-400 bg-amber-500/20 text-amber-200"
                           : "border-slate-700/70 bg-slate-900/50 text-slate-400 hover:text-slate-200"
@@ -326,12 +339,15 @@ export default function MainMenu({
             {/* Map Grid */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-slate-200">انتخاب نقشه نبرد</h2>
+                <h2 className="text-sm font-extrabold text-slate-200">
+                  انتخاب نقشه نبرد
+                </h2>
                 <span className="text-xs text-slate-400">
-                  نقشه انتخابی: <strong className="text-sky-300">{selectedMap.nameFa}</strong>
+                  نقشه انتخابی:{" "}
+                  <strong className="text-sky-300">{selectedMap.nameFa}</strong>
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {MAPS.map((m) => (
                   <MapPreviewCard
                     key={m.id}
@@ -344,12 +360,12 @@ export default function MainMenu({
               </div>
             </div>
 
-            {/* Start CTA */}
+            {/* Desktop Start CTA */}
             <div className="flex justify-center pt-1">
               <button
                 type="button"
                 onClick={onStartBotMatch}
-                className="w-full sm:w-auto min-w-[260px] flex items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-l from-sky-500 via-blue-500 to-indigo-600 px-8 py-4 text-base font-black text-white shadow-[0_10px_30px_rgba(14,165,233,0.4)] hover:brightness-110 active:scale-[0.98] transition cursor-pointer"
+                className="w-full sm:w-auto min-w-[270px] flex items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-l from-sky-500 via-blue-500 to-indigo-600 px-8 py-4 text-base font-black text-white shadow-[0_10px_30px_rgba(14,165,233,0.45)] hover:brightness-110 active:scale-[0.98] transition cursor-pointer"
               >
                 <Play className="h-5 w-5 fill-current" />
                 <span>شروع نبرد</span>
@@ -357,16 +373,16 @@ export default function MainMenu({
             </div>
           </div>
         ) : (
-          <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-6">
+          <div className="glass-panel rounded-3xl p-4 sm:p-6 space-y-5">
             {/* Create vs Join toggle */}
-            <div className="grid grid-cols-2 gap-2.5 max-w-md mx-auto bg-slate-950/70 p-1.5 rounded-xl border border-slate-800">
+            <div className="grid grid-cols-2 gap-2 max-w-md mx-auto bg-slate-950/75 p-1.5 rounded-xl border border-slate-800">
               <button
                 type="button"
                 onClick={() => {
                   setOnlineAction("create");
                   onClearError();
                 }}
-                className={`rounded-lg py-2.5 text-sm font-bold transition cursor-pointer ${
+                className={`rounded-lg py-2.5 text-xs sm:text-sm font-extrabold transition cursor-pointer ${
                   onlineAction === "create"
                     ? "bg-rose-500/20 text-rose-200 border border-rose-500/50"
                     : "text-slate-400 hover:text-slate-200"
@@ -380,7 +396,7 @@ export default function MainMenu({
                   setOnlineAction("join");
                   onClearError();
                 }}
-                className={`rounded-lg py-2.5 text-sm font-bold transition cursor-pointer ${
+                className={`rounded-lg py-2.5 text-xs sm:text-sm font-extrabold transition cursor-pointer ${
                   onlineAction === "join"
                     ? "bg-sky-500/20 text-sky-200 border border-sky-500/50"
                     : "text-slate-400 hover:text-slate-200"
@@ -413,7 +429,7 @@ export default function MainMenu({
                       }
                       maxLength={48}
                       autoComplete="off"
-                      className="flex-1 rounded-xl border border-slate-700 bg-slate-950/80 px-3.5 py-3 text-sm font-semibold text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/25"
+                      className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-950/85 px-3.5 py-3 text-sm font-semibold text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/25"
                     />
                     {onlineAction === "create" && (
                       <>
@@ -421,7 +437,7 @@ export default function MainMenu({
                           type="button"
                           onClick={handleGeneratePassword}
                           title="تولید رمز تصادفی"
-                          className="flex items-center justify-center rounded-xl border border-slate-700 bg-slate-900 px-3 text-slate-200 hover:border-sky-400 hover:text-sky-300 transition cursor-pointer"
+                          className="flex items-center justify-center rounded-xl border border-slate-700 bg-slate-900 px-3 text-slate-200 hover:border-sky-400 hover:text-sky-300 transition cursor-pointer shrink-0"
                         >
                           <Dices className="h-5 w-5" />
                         </button>
@@ -430,7 +446,7 @@ export default function MainMenu({
                           onClick={handleCopyPassword}
                           disabled={!password.trim()}
                           title="کپی رمز"
-                          className="flex items-center justify-center rounded-xl border border-slate-700 bg-slate-900 px-3 text-slate-200 hover:border-emerald-400 hover:text-emerald-300 disabled:opacity-40 transition cursor-pointer"
+                          className="flex items-center justify-center rounded-xl border border-slate-700 bg-slate-900 px-3 text-slate-200 hover:border-emerald-400 hover:text-emerald-300 disabled:opacity-40 transition cursor-pointer shrink-0"
                         >
                           {copied ? (
                             <Check className="h-5 w-5 text-emerald-400" />
@@ -457,14 +473,40 @@ export default function MainMenu({
                       onlineAction === "create" ? "فرمانده ۱" : "فرمانده ۲"
                     }
                     maxLength={20}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3.5 py-3 text-sm font-semibold text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/25"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950/85 px-3.5 py-3 text-sm font-semibold text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/25"
                   />
                 </div>
               </div>
 
+              {onlineError && (
+                <div className="rounded-xl border border-rose-500/50 bg-rose-950/50 px-4 py-3 text-xs sm:text-sm font-semibold text-rose-200">
+                  {onlineError}
+                </div>
+              )}
+
+              {/* Submit button above maps on mobile for fast access */}
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+                <p className="text-xs text-slate-400 text-center sm:text-right">
+                  بدون نیاز به لینک جداگانه! هر دو بازیکن همین رمز را وارد کنند.
+                </p>
+                <button
+                  type="submit"
+                  disabled={onlineLoading || password.trim().length < 3}
+                  className="w-full sm:w-auto min-w-[230px] flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-rose-500 to-pink-600 px-7 py-3.5 text-sm sm:text-base font-black text-white shadow-[0_8px_25px_rgba(244,63,94,0.4)] hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+                >
+                  {onlineLoading ? (
+                    <span>در حال اتصال...</span>
+                  ) : onlineAction === "create" ? (
+                    <span>ساخت اتاق و انتظار برای حریف</span>
+                  ) : (
+                    <span>ورود به اتاق و شروع نبرد</span>
+                  )}
+                </button>
+              </div>
+
               {/* Map Picker for room host */}
               {onlineAction === "create" && (
-                <div className="space-y-2.5">
+                <div className="space-y-2.5 pt-1">
                   <h3 className="text-xs font-bold text-slate-300">
                     انتخاب نقشه مسابقه دونفره
                   </h3>
@@ -480,45 +522,20 @@ export default function MainMenu({
                   </div>
                 </div>
               )}
-
-              {onlineError && (
-                <div className="rounded-xl border border-rose-500/50 bg-rose-950/50 px-4 py-3 text-xs sm:text-sm font-semibold text-rose-200">
-                  {onlineError}
-                </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
-                <p className="text-xs text-slate-400">
-                  بدون نیاز به لینک جداگانه! کافی است هر دو بازیکن همین رمز را وارد کنند.
-                </p>
-                <button
-                  type="submit"
-                  disabled={onlineLoading || password.trim().length < 3}
-                  className="w-full sm:w-auto min-w-[230px] flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-rose-500 to-pink-600 px-7 py-3.5 text-sm sm:text-base font-black text-white shadow-[0_8px_25px_rgba(244,63,94,0.35)] hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
-                >
-                  {onlineLoading ? (
-                    <span>در حال اتصال...</span>
-                  ) : onlineAction === "create" ? (
-                    <span>ساخت اتاق و انتظار برای حریف</span>
-                  ) : (
-                    <span>ورود به اتاق و شروع نبرد</span>
-                  )}
-                </button>
-              </div>
             </form>
           </div>
         )}
 
         {/* Quick UX controls hint bar */}
-        <footer className="glass-panel rounded-2xl px-4 py-3 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-slate-300">
+        <footer className="glass-panel rounded-2xl px-4 py-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-[11px] sm:text-xs text-slate-300 text-center">
           <span className="flex items-center gap-1.5">
-            <MousePointerClick className="h-4 w-4 text-sky-400" />
-            <span>برای حمله یا پشتیبانی، از ایالت خودتان به هدف بکشید</span>
+            <MousePointerClick className="h-4 w-4 text-sky-400 shrink-0" />
+            <span>از ایالت خودتان به هدف بکشید</span>
           </span>
           <span className="text-slate-600 hidden sm:inline">•</span>
-          <span>کشیدن روی چند ایالت خودی = حمله هماهنگ هم‌زمان</span>
+          <span>کشیدن روی چند ایالت خودی = حمله هماهنگ</span>
           <span className="text-slate-600 hidden sm:inline">•</span>
-          <span>دوبار لمس/کلیک یا کلید A = انتخاب همه ایالت‌ها</span>
+          <span>دوبار لمس یا دکمه «همه» = بسیج کامل نیروها</span>
         </footer>
       </div>
     </div>

@@ -22,7 +22,7 @@ import type {
   PublicRoomSnapshot,
 } from "@/lib/game/types";
 import GameCanvas from "./GameCanvas";
-import GameHud from "./GameHud";
+import GameHud, { MobileActionBar } from "./GameHud";
 import MainMenu from "./MainMenu";
 import OnlineLobby from "./OnlineLobby";
 import ResultOverlay from "./ResultOverlay";
@@ -37,11 +37,12 @@ interface OnlineSession {
 
 export default function GameApp() {
   const [screen, setScreen] = useState<Screen>("menu");
-  const [selectedMapId, setSelectedMapId] = useState<string>("twin-archipelago");
+  const [selectedMapId, setSelectedMapId] = useState<string>("persia-gulf");
   const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>("medium");
   const [botFormat, setBotFormat] = useState<"bot-1v1" | "bot-ffa">("bot-1v1");
   const [gameSpeed, setGameSpeed] = useState<GameSpeed>(1);
   const [sendRatio, setSendRatio] = useState<number>(1);
+  const [selectAllTrigger, setSelectAllTrigger] = useState<number>(0);
   const [paused, setPaused] = useState<boolean>(false);
   const [muted, setMuted] = useState<boolean>(false);
 
@@ -56,7 +57,7 @@ export default function GameApp() {
 
   // Authoritative/rendered game state lives in refs for 60fps zero-re-render Canvas performance
   const stateRef = useRef<GameState>(
-    createInitialGameState("twin-archipelago", "bot-1v1")
+    createInitialGameState("persia-gulf", "bot-1v1")
   );
   const eventsQueueRef = useRef<GameEvent[]>([]);
   const lastAppliedVersionRef = useRef<number>(0);
@@ -76,6 +77,10 @@ export default function GameApp() {
   const handleToggleMute = useCallback(() => {
     const next = soundEngine.toggleMute();
     setMuted(next);
+  }, []);
+
+  const handleSelectAll = useCallback(() => {
+    setSelectAllTrigger((n) => n + 1);
   }, []);
 
   // Reconcile incoming authoritative server snapshot cleanly without flicker
@@ -547,7 +552,7 @@ export default function GameApp() {
       : null;
 
   return (
-    <div className="h-[100dvh] w-screen tactical-bg p-2.5 sm:p-4 flex flex-col gap-2.5 sm:gap-3 overflow-hidden">
+    <div className="h-[100dvh] w-screen tactical-bg p-2 sm:p-4 flex flex-col gap-2 sm:gap-3 overflow-hidden">
       <GameHud
         mapId={stateRef.current.mapId}
         mode={stateRef.current.mode}
@@ -562,6 +567,7 @@ export default function GameApp() {
         onTogglePause={() => setPaused((p) => !p)}
         muted={muted}
         onToggleMute={handleToggleMute}
+        onSelectAll={handleSelectAll}
         onRestart={!isOnline ? handleStartBotMatch : undefined}
         onExit={handleExitToMenu}
         opponentName={opponentInfo?.name}
@@ -575,6 +581,7 @@ export default function GameApp() {
           playerFaction={playerFaction}
           sendRatio={sendRatio}
           interactive={!paused && winnerState === null}
+          selectAllTrigger={selectAllTrigger}
           onDispatch={handleDispatch}
         />
 
@@ -607,6 +614,20 @@ export default function GameApp() {
           />
         )}
       </div>
+
+      <MobileActionBar
+        isOnline={isOnline}
+        sendRatio={sendRatio}
+        onChangeSendRatio={setSendRatio}
+        gameSpeed={gameSpeed}
+        onChangeSpeed={setGameSpeed}
+        paused={paused}
+        onTogglePause={() => setPaused((p) => !p)}
+        muted={muted}
+        onToggleMute={handleToggleMute}
+        onSelectAll={handleSelectAll}
+        onRestart={!isOnline ? handleStartBotMatch : undefined}
+      />
     </div>
   );
 }
