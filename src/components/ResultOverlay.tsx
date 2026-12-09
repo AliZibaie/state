@@ -45,7 +45,7 @@ export default function ResultOverlay({
 
         <div>
           <h2 className="text-2xl sm:text-3xl font-black text-white">
-            {won ? "پیروزی قاطع!" : "شکست در نبرد"}
+            {won ? "شما پیروز شدید!" : "شکست در نبرد"}
           </h2>
           <p className="mt-1.5 text-xs sm:text-sm text-slate-300">
             {won

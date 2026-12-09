@@ -150,7 +150,7 @@ export const MAPS: MapDefinition[] = [
   },
   {
     id: "twin-archipelago",
-    nameFa: "مجمع‌الجزایر دوگانه",
+    nameFa: "جزایر نبرد",
     subtitleFa: "نبرد متقارن دو سوی دریا بر سر دژ میانی",
     difficultyTagFa: "کلاسیک",
     supportsFfa: true,
