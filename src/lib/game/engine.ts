@@ -12,11 +12,11 @@ export const TICK_RATE = 20;
 export const TICK_MS = 1000 / TICK_RATE;
 
 /** Base march speed in logical map units per second */
-export const MARCH_SPEED_UNITS_PER_SEC = 185;
+export const MARCH_SPEED_UNITS_PER_SEC = 310;
 
 /** Maximum staggered wave packets created per single launch order */
 const MAX_PACKETS_PER_LAUNCH = 6;
-const PACKET_STAGGER_TICKS = 3;
+const PACKET_STAGGER_TICKS = 2;
 
 export function createInitialGameState(
   mapId: string,

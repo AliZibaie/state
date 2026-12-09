@@ -456,8 +456,8 @@ export default function GameApp() {
 
     const pollInterval =
       screen === "playing-online" && onlineSnapshot?.status === "playing"
-        ? 170
-        : 450;
+        ? 110
+        : 380;
 
     const poll = async () => {
       if (cancelled) return;

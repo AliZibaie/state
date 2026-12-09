@@ -13,9 +13,9 @@ export const TERRITORY_SPECS: Record<
   TerritoryKind,
   { maxTroops: number; regenPerSec: number; labelFa: string }
 > = {
-  standard: { maxTroops: 55, regenPerSec: 1.35, labelFa: "استان" },
-  fortress: { maxTroops: 80, regenPerSec: 1.85, labelFa: "دژ" },
-  capital: { maxTroops: 110, regenPerSec: 2.45, labelFa: "پایتخت" },
+  standard: { maxTroops: 55, regenPerSec: 2.2, labelFa: "استان" },
+  fortress: { maxTroops: 80, regenPerSec: 3.1, labelFa: "دژ" },
+  capital: { maxTroops: 110, regenPerSec: 4.2, labelFa: "پایتخت" },
 };
 
 export interface FactionPalette {

@@ -1,4 +1,4 @@
-import { dispatchAttackOrder } from "./engine";
+import { dispatchAttackOrder, MARCH_SPEED_UNITS_PER_SEC } from "./engine";
 import { getMapGeometry } from "./maps";
 import type {
   AIDifficulty,
@@ -24,31 +24,31 @@ interface DifficultyProfile {
 
 const DIFFICULTY_PROFILES: Record<AIDifficulty, DifficultyProfile> = {
   easy: {
-    decisionIntervalTicks: 34,
-    minSendTroops: 14,
+    decisionIntervalTicks: 26,
+    minSendTroops: 13,
     mistakeRate: 0.35,
     allowMultiAttack: false,
     defendIncoming: false,
     sendRatio: 0.55,
   },
   medium: {
-    decisionIntervalTicks: 22,
-    minSendTroops: 10,
+    decisionIntervalTicks: 16,
+    minSendTroops: 9,
     mistakeRate: 0.12,
     allowMultiAttack: false,
     defendIncoming: true,
     sendRatio: 0.75,
   },
   hard: {
-    decisionIntervalTicks: 14,
-    minSendTroops: 8,
+    decisionIntervalTicks: 10,
+    minSendTroops: 7,
     mistakeRate: 0.03,
     allowMultiAttack: true,
     defendIncoming: true,
     sendRatio: 0.85,
   },
   master: {
-    decisionIntervalTicks: 8,
+    decisionIntervalTicks: 6,
     minSendTroops: 6,
     mistakeRate: 0,
     allowMultiAttack: true,
@@ -183,7 +183,7 @@ export function runBotDecisions(
       .map((s) => {
         const sGeo = geometries[s.id];
         const dist = Math.hypot(targetGeo.x - sGeo.x, targetGeo.y - sGeo.y);
-        const travelSec = dist / 185;
+        const travelSec = dist / MARCH_SPEED_UNITS_PER_SEC;
         const projectedDefense =
           target.owner === "neutral"
             ? target.troops
