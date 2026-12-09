@@ -156,10 +156,10 @@ export default function GameApp() {
       setOnlineLoading(true);
       setOnlineError(null);
       try {
-        const res = await fetch("/api/rooms/create", {
+        const res = await fetch("/api/rooms", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(params),
+          body: JSON.stringify({ op: "create", ...params }),
         });
         const data = (await res.json()) as {
           token?: string;
@@ -192,10 +192,10 @@ export default function GameApp() {
       setOnlineLoading(true);
       setOnlineError(null);
       try {
-        const res = await fetch("/api/rooms/join", {
+        const res = await fetch("/api/rooms", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(params),
+          body: JSON.stringify({ op: "join", ...params }),
         });
         const data = (await res.json()) as {
           token?: string;
@@ -234,10 +234,11 @@ export default function GameApp() {
 
     if (session) {
       try {
-        await fetch("/api/rooms/action", {
+        await fetch("/api/rooms", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            op: "action",
             roomId: session.roomId,
             token: session.token,
             action: { type: "leave" },
@@ -254,10 +255,11 @@ export default function GameApp() {
     async (mapId: string) => {
       if (!onlineSession) return;
       try {
-        const res = await fetch("/api/rooms/action", {
+        const res = await fetch("/api/rooms", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            op: "action",
             roomId: onlineSession.roomId,
             token: onlineSession.token,
             action: { type: "setMap", mapId },
@@ -279,10 +281,11 @@ export default function GameApp() {
     if (!onlineSession) return;
     setRematchLoading(true);
     try {
-      const res = await fetch("/api/rooms/action", {
+      const res = await fetch("/api/rooms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          op: "action",
           roomId: onlineSession.roomId,
           token: onlineSession.token,
           action: { type: "rematch" },
@@ -330,10 +333,11 @@ export default function GameApp() {
 
         void (async () => {
           try {
-            const res = await fetch("/api/rooms/action", {
+            const res = await fetch("/api/rooms", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
+                op: "action",
                 roomId: onlineSession.roomId,
                 token: onlineSession.token,
                 action: { type: "attack", fromIds, toId, ratio },
@@ -452,6 +456,7 @@ export default function GameApp() {
 
     let cancelled = false;
     let inFlight = false;
+    let consecutiveMissing = 0;
     let timerId: ReturnType<typeof setTimeout> | null = null;
 
     const pollInterval =
@@ -468,22 +473,25 @@ export default function GameApp() {
             roomId: onlineSession.roomId,
             token: onlineSession.token,
           });
-          const res = await fetch(`/api/rooms/state?${qs.toString()}`, {
+          const res = await fetch(`/api/rooms?${qs.toString()}`, {
             cache: "no-store",
           });
           if (res.status === 404 || res.status === 403) {
-            const data = (await res.json().catch(() => ({}))) as {
-              error?: string;
-            };
-            if (!cancelled) {
-              setOnlineError(data.error ?? "اتاق بسته شده است.");
-              setOnlineSession(null);
-              setOnlineSnapshot(null);
-              setScreen("menu");
+            consecutiveMissing += 1;
+            if (consecutiveMissing >= 3) {
+              const data = (await res.json().catch(() => ({}))) as {
+                error?: string;
+              };
+              if (!cancelled) {
+                setOnlineError(data.error ?? "اتاق بسته شده است.");
+                setOnlineSession(null);
+                setOnlineSnapshot(null);
+                setScreen("menu");
+              }
+              return;
             }
-            return;
-          }
-          if (res.ok) {
+          } else if (res.ok) {
+            consecutiveMissing = 0;
             const data = (await res.json()) as { snapshot?: PublicRoomSnapshot };
             if (!cancelled && data.snapshot) {
               applyServerSnapshot(data.snapshot);
