@@ -90,19 +90,19 @@ export const FACTION_PALETTES: Record<FactionId, FactionPalette> = {
 
 export const MAPS: MapDefinition[] = [
   {
-    id: "persia-gulf",
-    nameFa: "فلات ایران و خلیج فارس",
-    subtitleFa: "نبرد استراتژیک از شمال‌غرب تا تنگه هرمز و خراسان",
+    id: "crimson-strait",
+    nameFa: "تنگه آتشین",
+    subtitleFa: "نبرد استراتژیک میان فلات‌های شمالی و تنگه جنوبی",
     difficultyTagFa: "ویژه",
     supportsFfa: true,
     width: MAP_WIDTH,
     height: MAP_HEIGHT,
     territories: [
-      // Western / Northwestern highlands
+      // Western highlands
       { id: 0, x: 155, y: 155, radius: 102, kind: "capital", initialOwner: "p1", initialTroops: 30 },
       { id: 1, x: 185, y: 315, radius: 96, kind: "standard", initialOwner: "neutral", initialTroops: 11 },
       { id: 2, x: 245, y: 455, radius: 94, kind: "fortress", initialOwner: "neutral", ffaOwner: "p3", initialTroops: 17 },
-      // Northern Caspian & Alborz corridor
+      // Northern ridge corridor
       { id: 3, x: 325, y: 145, radius: 94, kind: "standard", initialOwner: "neutral", initialTroops: 12 },
       { id: 4, x: 470, y: 160, radius: 98, kind: "capital", initialOwner: "neutral", initialTroops: 26 },
       { id: 5, x: 635, y: 155, radius: 96, kind: "standard", initialOwner: "neutral", initialTroops: 14 },
@@ -110,36 +110,36 @@ export const MAPS: MapDefinition[] = [
       { id: 6, x: 350, y: 290, radius: 96, kind: "standard", initialOwner: "neutral", initialTroops: 14 },
       { id: 7, x: 505, y: 305, radius: 100, kind: "fortress", initialOwner: "neutral", initialTroops: 22 },
       { id: 8, x: 665, y: 295, radius: 96, kind: "standard", initialOwner: "neutral", initialTroops: 14 },
-      // Southern Zagros, Fars & Persian Gulf Strait
+      // Southern Strait & Bay
       { id: 9, x: 410, y: 460, radius: 96, kind: "standard", initialOwner: "neutral", initialTroops: 13 },
       { id: 10, x: 575, y: 475, radius: 98, kind: "fortress", initialOwner: "neutral", initialTroops: 20 },
-      // Eastern Khorasan & Makran
+      // Eastern Frontier
       { id: 11, x: 810, y: 175, radius: 100, kind: "fortress", initialOwner: "neutral", ffaOwner: "p4", initialTroops: 17 },
       { id: 12, x: 830, y: 340, radius: 102, kind: "capital", initialOwner: "p2", initialTroops: 30 },
       { id: 13, x: 745, y: 480, radius: 96, kind: "standard", initialOwner: "neutral", initialTroops: 11 },
     ],
   },
   {
-    id: "europe-theatre",
-    nameFa: "جبهه اروپا",
-    subtitleFa: "جزایر، شبه‌جزیره ایتالیا و قلب قاره سبز",
+    id: "northern-crown",
+    nameFa: "تاج شمالی",
+    subtitleFa: "جزایر ساحلی، شبه‌جزیره‌های جنوبی و قلب سرزمین",
     difficultyTagFa: "واقع‌گرایانه",
     supportsFfa: true,
     width: MAP_WIDTH,
     height: MAP_HEIGHT,
     territories: [
-      // Iberia & Western Europe
+      // Western Coast
       { id: 0, x: 140, y: 450, radius: 98, kind: "capital", initialOwner: "p1", initialTroops: 30 },
       { id: 1, x: 225, y: 160, radius: 88, kind: "fortress", initialOwner: "neutral", ffaOwner: "p3", initialTroops: 16 },
       { id: 2, x: 270, y: 335, radius: 98, kind: "standard", initialOwner: "neutral", initialTroops: 11 },
-      // Northern Sea & Scandinavia
+      // Northern Reach
       { id: 3, x: 435, y: 125, radius: 94, kind: "standard", initialOwner: "neutral", initialTroops: 14 },
       { id: 4, x: 615, y: 125, radius: 96, kind: "fortress", initialOwner: "neutral", initialTroops: 18 },
-      // Central Europe & Alps
+      // Central Heartland
       { id: 5, x: 435, y: 275, radius: 100, kind: "capital", initialOwner: "neutral", initialTroops: 26 },
       { id: 6, x: 480, y: 465, radius: 92, kind: "standard", initialOwner: "neutral", initialTroops: 14 },
       { id: 7, x: 595, y: 295, radius: 96, kind: "standard", initialOwner: "neutral", initialTroops: 16 },
-      // Balkans & Mediterranean
+      // Southern Peninsula
       { id: 8, x: 650, y: 455, radius: 96, kind: "fortress", initialOwner: "neutral", ffaOwner: "p4", initialTroops: 18 },
       // Eastern Front
       { id: 9, x: 770, y: 175, radius: 96, kind: "standard", initialOwner: "neutral", initialTroops: 12 },

@@ -37,7 +37,7 @@ interface OnlineSession {
 
 export default function GameApp() {
   const [screen, setScreen] = useState<Screen>("menu");
-  const [selectedMapId, setSelectedMapId] = useState<string>("persia-gulf");
+  const [selectedMapId, setSelectedMapId] = useState<string>("crimson-strait");
   const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>("medium");
   const [botFormat, setBotFormat] = useState<"bot-1v1" | "bot-ffa">("bot-1v1");
   const [gameSpeed, setGameSpeed] = useState<GameSpeed>(1);
@@ -57,7 +57,7 @@ export default function GameApp() {
 
   // Authoritative/rendered game state lives in refs for 60fps zero-re-render Canvas performance
   const stateRef = useRef<GameState>(
-    createInitialGameState("persia-gulf", "bot-1v1")
+    createInitialGameState("crimson-strait", "bot-1v1")
   );
   const eventsQueueRef = useRef<GameEvent[]>([]);
   const lastAppliedVersionRef = useRef<number>(0);

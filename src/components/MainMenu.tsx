@@ -424,7 +424,7 @@ export default function MainMenu({
                       }}
                       placeholder={
                         onlineAction === "create"
-                          ? "مثلاً: iran-9090 یا هر رمز دلخواه"
+                          ? "مثلاً: atlas-9090 یا هر رمز دلخواه"
                           : "رمز اتاقی که دوستتان ساخته..."
                       }
                       maxLength={48}

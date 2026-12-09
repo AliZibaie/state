@@ -71,7 +71,7 @@ async function testEngineAndAI() {
 
 async function testHighConcurrencyRoomStore() {
   // Password normalization: Persian digits match English digits
-  assert.equal(normalizePassword("  ایران-۱۲۳۴ "), normalizePassword("ایران-1234"));
+  assert.equal(normalizePassword("  نبرد-۱۲۳۴ "), normalizePassword("نبرد-1234"));
 
   // Single full lifecycle: create -> join -> countdown -> play -> attack -> leave/win
   const pass = `test-pass-${Date.now()}`;
